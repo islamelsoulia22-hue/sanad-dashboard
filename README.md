@@ -1,6 +1,6 @@
 # سند — داشبورد الموبايل
 
-داشبورد عربي RTL للموبايل بيقرأ من مشروع Supabase بتاع سند (`sanad` schema).
+داشبورد عربي RTL للموبايل بيقرأ من مشروع Supabase بتاع سند (schema `sanad`).
 شاشتين في النسخة دي:
 
 1. **كل المخازن** — كارت لكل مخزن: قيمة المخزون، مبيعات اليوم، عدد حركات
@@ -8,22 +8,22 @@
 2. **جوه المخزن** — ثلاث تابات: الحركات (نوع، صنف، كمية، موظف، جهاز، وقت)،
    الأصناف والأرصدة، والأجهزة مع آخر مزامنة.
 
-الدخول بـ Supabase Auth. المالك بيشوف كل المخازن، ومستخدم المخزن بيشوف
-مخزنه بس — والقصر ده متعمول في قاعدة البيانات (RLS) مش في الشاشة بس.
+الدخول بـ Supabase Auth: المالك بيشوف كل المخازن، ومستخدم المخزن بيشوف مخزنه
+بس، والقصر ده متعمول في قاعدة البيانات (RLS) مش في الشاشة.
 
 ## التشغيل
 
-الموقع ستاتيك بالكامل (HTML + CSS + JS، بدون build step).
+الموقع ستاتيك بالكامل (HTML + CSS + JS، من غير build step):
 
 ```
 config.js   ← حط supabaseUrl و anonKey هنا
 index.html
 app.js      ← الشاشات
-data.js     ← كل الاستعلامات (أسماء الجداول/الـ views هنا بس)
+data.js     ← كل الاستعلامات (أسماء الـ views هنا بس)
 demo.js     ← بيانات وهمية تظهر لما المفاتيح فاضية
 ```
 
-المفاتيح: Supabase Dashboard → Project Settings → API. حط **anon public key**
+المفاتيح من Supabase Dashboard → Project Settings → API. حط **anon public key**
 فقط. الـ `service_role` ممنوع يتحط في أي حاجة بتتشحن للمتصفح.
 
 طالما `supabaseUrl` و `anonKey` فاضيين، التطبيق يفتح في **وضع تجريبي** ببيانات
@@ -31,25 +31,25 @@ demo.js     ← بيانات وهمية تظهر لما المفاتيح فاض�
 قبل ما المفاتيح توصل. أول ما المفاتيح تتحط، الوضع التجريبي يختفي والدخول الحقيقي
 يشتغل.
 
-## الـ views المستخدمة (من `server/schema/sanad_server.sql`)
+## الـ views المستخدمة
+
+من عقد السيرفر `server/schema/sanad_server.sql` في ريبو `scale-hub-stock`
+(فرع `feature/multi-store`):
 
 | View | الشاشة |
 |---|---|
 | `v_store_summary` | كروت كل المخازن + هيدر المخزن |
-| `v_device_status` | الأجهزة وآخر مزامنة (في الكارت و في تاب الأجهزة) |
-| `v_movements` | تاب الحركات — **مش موجود في العقد لحد الآن** (الشاشة بتقول كده بوضوح) |
-| `v_stock_detail` / `v_stock` | تاب الأصناف — `v_stock_detail` مقترح، والتطبيق بيرجع لـ `v_stock` لو مش موجود |
+| `v_device_status` | الأجهزة وآخر مزامنة (في الكارت وفي تاب الأجهزة) |
+| `v_movements` | تاب الحركات — **مش موجود في العقد لحد الآن** |
+| `v_stock_detail` / `v_stock` | تاب الأصناف — بيرجع لـ `v_stock` لو التفصيلي مش موجود |
 
 مفيش أي كتابة على السيرفر من الداشبورد: قراءة بس.
 
-### حقول ناقصة في العقد (التطبيق بيتعامل معاها بديل)
+### حقول ناقصة في العقد (التطبيق بيتعامل معاها ببديل)
 
-- `movements_today`: مش موجود في `v_store_summary` → التطبيق بيعرض
-  `vouchers_today` لو الحقل مش موجود.
-- `stock_value_cost` / `stock_value_sale`: مش موجودين → التطبيق بيعرض كمية
-  المخزون (`stock_qty_total`) بدل القيمة.
-- اسم الصنف في `v_stock`: مش موجود (الأرصدة بكود الصنف بس) → التطبيق بيعرض
-  الكود لو الاسم مش موجود.
+- `movements_today` مش موجود في `v_store_summary` → بيعرض `vouchers_today`.
+- `stock_value_cost` / `stock_value_sale` مش موجودين → بيعرض كمية المخزون.
+- اسم الصنف مش موجود في `v_stock` → بيعرض كود الصنف.
 
 ## الأمان (RLS)
 
@@ -60,33 +60,16 @@ demo.js     ← بيانات وهمية تظهر لما المفاتيح فاض�
 
 من غير الجزء ده، أي مستخدم مسجل يقدر يقرا مخازن تانية من نفس الـ views.
 
-#
+## النشر
 
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
+GitHub Pages بيبني من فرع `main` في الجذر:
 
 ```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-#
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
+https://islamelsoulia22-hue.github.io/sanad-dashboard/
 ```
 
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
+الريبو عام لأن Pages على ريبو خاص محتاج خطة مدفوعة. الـ anon key عام بطبيعته —
+اللي بيحمي البيانات هو RLS — والـ `service_role` عمره ما يتحط هنا.
 
 ## تشغيل محلي
 
@@ -94,344 +77,3 @@ https://<owner>.github.io/sanad-dashboard/
 python3 -m http.server 8000
 # افتح http://localhost:8000
 ```
- 
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-ا
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-ل
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-ن
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-ش
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-ر
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
- 
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-(
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-G
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-i
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-t
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-H
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-u
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-b
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
- 
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-P
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-a
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-g
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-e
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-s
-
-الريبو عام (`sanad-dashboard`) و GitHub Pages بيبني من فرع `main` في الجذر:
-
-```
-https://<owner>.github.io/sanad-dashboard/
-```
-
-الـ anon key عام بطبيعته — اللي بيحمي البيانات هو RLS. الـ `service_role` عمره
-ما يتحط هنا.
-
-## تشغيل محلي
-
-```
-python3 -m http.server 8000
-# افتح http://localhost:8000
-```
-)
