@@ -24,6 +24,7 @@ export async function getClient() {
   if (client) return client;
   const createClient = await loadCreateClient();
   client = createClient(CFG.supabaseUrl, CFG.anonKey, {
+    db: { schema: SCHEMA },
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
   });
   return client;
