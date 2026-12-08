@@ -485,11 +485,14 @@ function renderKeyReveal() {
 
 function deviceErrorText(e) {
   const k = e && e.kind;
+  const rekey = e && e.action === "rekey";
   if (k === "missing") return "دالة التسجيل لسه مش متاحة على السيرفر. جرب تاني بعد شوية.";
   if (k === "serial_taken") return "السيريال ده متسجل على جهاز تاني. لو هو نفس الجهاز، اعمل له مفتاح جديد من قائمة الأجهزة.";
+  if (k === "no_store") return "المخزن ده مش موجود على السيرفر. حدّث الصفحة وجرب تاني.";
   if (k === "not_authorized") return "مش مسموح لك تسجل جهاز على المخزن ده.";
+  if (k === "invalid_serial" && rekey) return "الجهاز ده مش موجود أو اتشال. حدّث القائمة وجرب تاني.";
   if (k === "invalid_serial") return "سيريال الجهاز مش صالح. اكتبه من غير مسافات.";
-  return "التسجيل فشل: " + ((e && e.message) || "خطأ غير معروف");
+  return (rekey ? "تغيير المفتاح فشل: " : "التسجيل فشل: ") + ((e && e.message) || "خطأ غير معروف");
 }
 
 async function submitDevice() {

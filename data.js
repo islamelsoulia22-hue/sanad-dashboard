@@ -118,6 +118,7 @@ function rpcError(error, action) {
   e.pgCode = error && error.code;
   const low = msg.toLowerCase();
   if (low.includes("could not find the function") || (error && error.code === "PGRST202")) e.kind = "missing";
+  else if (error && error.code === "23503") e.kind = "no_store";
   else if (low.includes("serial_taken")) e.kind = "serial_taken";
   else if (low.includes("not_authorized_store")) e.kind = "not_authorized";
   else if (low.includes("invalid_serial")) e.kind = "invalid_serial";
