@@ -140,7 +140,7 @@ export async function storeCode(email, name) {
   const hex = Array.from(new Uint8Array(buf))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
-  return "ST-" + hex.slice(0, 8);
+  return "ST-" + hex.slice(0, 8).toUpperCase();
 }
 
 /* مخازن الحساب: stores المفلترة بـ owner_email بتاع المستخدم اللي داخل. */
@@ -150,9 +150,10 @@ export async function fetchMyStores(email) {
     if (demoSession && demoSession.role === "store") return rows.slice(0, 1);
     return rows;
   }
-  if (!email) return [];
+  const em = String(email || "").trim().toLowerCase();
+  if (!em) return [];
   return table("stores", "id, code, name, owner_email, active, created_at", (q) =>
-    q.eq("owner_email", email).order("created_at", { ascending: true })
+    q.eq("owner_email", em).order("created_at", { ascending: true })
   );
 }
 
@@ -160,21 +161,23 @@ export async function fetchMyStores(email) {
 export async function createStore(name, email) {
   const clean = String(name || "").trim();
   if (!clean) throw new Error("اكتب اسم المخزن");
-  const code = await storeCode(email, clean);
+  const em = String(email || "").trim().toLowerCase();
+  const code = await storeCode(em, clean);
   if (demoMode) {
-    return { id: "demo-" + code.slice(3), code, name: clean, owner_email: email };
+    return { id: "demo-" + code.slice(3), code, name: clean, owner_email: em };
   }
   const sb = await getClient();
   const { data, error } = await sb
     .schema(SCHEMA)
     .from("stores")
-    .insert({ code, name: clean, owner_email: email })
+    .insert({ code, name: clean, owner_email: em })
     .select("id, code, name, owner_email")
     .single();
   if (error) {
     const e = new Error(error.message);
     e.code = error.code;
     if (error.code === "23505") e.kind = "code_taken";
+    else if (error.code === "23503") e.kind = "account_missing";
     else if (error.code === "42501") e.kind = "no_permission";
     else e.kind = "other";
     throw e;

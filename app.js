@@ -288,7 +288,8 @@ function accountEmail() {
   const s = state.session;
   if (!s) return null;
   if (s.demo) return "owner@demo";
-  return (s.user && s.user.email) || null;
+  const raw = (s.user && s.user.email) || null;
+  return raw ? String(raw).trim().toLowerCase() : null;
 }
 
 async function loadFleet() {
@@ -508,6 +509,8 @@ async function submitStore() {
     f.err =
       k === "code_taken"
         ? "الاسم ده متسجل قبل كده على حسابك، اختار اسم تاني."
+        : k === "account_missing"
+        ? "الحساب ده لسه مش متسجل على السيرفر. سجّل جهازك الأول، وبعد كده تقدر تعمل مخزن من هنا."
         : k === "no_permission"
         ? "مش مسموح للحساب ده يعمل مخزن من الداشبورد لسه."
         : "إنشاء المخزن فشل: " + ((e && e.message) || "خطأ غير معروف");
