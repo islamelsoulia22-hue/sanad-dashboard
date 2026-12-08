@@ -284,11 +284,37 @@ function renderSignupSent() {
 
 /* ------------------------------ كل المخازن ------------------------------ */
 
+function accountEmail() {
+  const s = state.session;
+  if (!s) return null;
+  if (s.demo) return "owner@demo";
+  return (s.user && s.user.email) || null;
+}
+
 async function loadFleet() {
-  const [stores, devices] = await Promise.all([api.fetchStores(), api.fetchAllDevices()]);
-  state.accountCode = await api.fetchAccountCode().catch(() => null);
-  state.stores = stores || [];
-  state.devices = devices || [];
+  const email = accountEmail();
+  const [mine, summary, devices] = await Promise.all([
+    api.fetchMyStores(email).catch(() => []),
+    api.fetchStores().catch(() => []),
+    api.fetchAllDevices().catch(() => [])
+  ]);
+  const byId = new Map((summary || []).map((r) => [r.store_id, r]));
+  state.stores = (mine || []).map((st) => {
+    const sum = byId.get(st.id) || {};
+    return { ...sum, store_id: st.id, store_code: st.code, store_name: st.name, owner_email: st.owner_email };
+  });
+  state.devices = (devices || []).map((d) => {
+    const st =
+      state.stores.find((x) => x.store_id && x.store_id === d.store_id) ||
+      state.stores.find((x) => x.store_code && x.store_code === d.store_code);
+    return {
+      ...d,
+      device_id: d.id || d.device_id,
+      store_code: st ? st.store_code : null,
+      store_name: st ? st.store_name : null
+    };
+  });
+
   state.lastLoad = new Date().toISOString();
 }
 
@@ -365,21 +391,19 @@ function storeCard(s) {
     </button>`;
 }
 
-function accountCodeCard() {
-  const code = state.accountCode;
-  const email = api.currentUserLabel(state.session);
-  if (!code) return "";
+function accountCard() {
+  const email = accountEmail();
+  if (!email || state.session && state.session.demo) return "";
   return `
     <section class="card acct-card">
       <div class="acct-head">
         <div>
-          <div class="acct-lbl">كود حسابك</div>
-          <div class="acct-code" id="acct-code">${esc(code)}</div>
+          <div class="acct-lbl">حسابك</div>
+          <div class="acct-code" id="acct-code" style="font-size:16px;letter-spacing:0">${esc(email)}</div>
         </div>
-        <button class="text-btn" data-act="copy-code" data-code="${esc(code)}" data-target="acct-code">نسخ</button>
+        <button class="text-btn" data-act="copy-code" data-code="${esc(email)}" data-target="acct-code">نسخ</button>
       </div>
-      <p class="muted small acct-note">الكود ده بتكتبه مرة واحدة في كل جهاز وقت الإعداد، عشان الجهاز يبقى على حسابك. اللي معاه الكود يبقى على حسابك، فمتديش لحد.</p>
-      ${email ? `<div class="acct-mail"><span class="lbl">الحساب</span><b class="num">${esc(email)}</b></div>` : ""}
+      <p class="muted small acct-note">الإيميل ده بتكتبه مرة واحدة في كل جهاز وقت الإعداد، وبكده الجهاز والمخازن بتوعك لوحدك.</p>
     </section>`;
 }
 
@@ -414,7 +438,7 @@ function renderStores() {
         </div>
         <span class="ec-go">‹</span>
       </button>
-      ${accountCodeCard()}
+      ${accountCard()}
       <button class="entry-card" data-act="devices">
         <div class="ec-text">
           <b>الأجهزة</b>
@@ -426,10 +450,83 @@ function renderStores() {
         <h2>المخازن</h2>
         <span class="muted small">${num(state.stores.length, 0)} مخزن · تحديث ${esc(fmtTime(state.lastLoad))}</span>
       </div>
+      <button class="btn" data-act="store-new">إضافة مخزن</button>
       ${state.stores.length ? `<p class="muted small code-note">كود المخزن هو اللي بتكتبه في الجهاز التاني وقت الإعداد عشان ينضم لنفس المخزن.</p>` : ""}
       <div class="store-list">${cards}</div>
     </main>`,
     { title: "سند", subtitle: api.currentUserLabel(state.session), logout: true, refresh: true }
+  );
+}
+
+/* ------------------------------ مخزن جديد ------------------------------ */
+
+function renderNewStore() {
+  state.route = "store-new";
+  const f = state.storeForm || (state.storeForm = {});
+  root.innerHTML = shell(
+    `<main class="content">
+      <div class="card">
+        <div class="card-title">مخزن جديد</div>
+        <p class="muted small form-hint">اكتب اسم المخزن زي ما هو في المحل. الكود بيتعمل لوحده، وهو اللي الجهاز بيكتبه عشان ينضم للمخزن ده.</p>
+        <div class="login-form">
+          <label>اسم المخزن<input id="store-name" autocomplete="off" placeholder="مثال: مخزن المحل" value="${esc(f.name || "")}" /></label>
+        </div>
+        ${f.err ? `<div class="banner warn">${esc(f.err)}</div>` : ""}
+        <button class="btn primary form-submit" data-act="store-create">إنشاء المخزن</button>
+      </div>
+    </main>`,
+    { title: "مخزن جديد", subtitle: "الكود بيتعمل تلقائي", back: true, logout: true }
+  );
+}
+
+async function submitStore() {
+  const name = ((document.getElementById("store-name") || {}).value || "").trim();
+  const f = state.storeForm || (state.storeForm = {});
+  f.name = name;
+  f.err = null;
+  if (!name) {
+    f.err = "اكتب اسم المخزن";
+    return renderNewStore();
+  }
+  setBusy(true);
+  try {
+    const row = await api.createStore(name, accountEmail());
+    setBusy(false);
+    state.createdStore = row;
+    await loadFleet();
+    return renderStoreCreated();
+  } catch (e) {
+    setBusy(false);
+    const k = e && e.kind;
+    f.err =
+      k === "code_taken"
+        ? "الاسم ده متسجل قبل كده على حسابك، اختار اسم تاني."
+        : k === "no_permission"
+        ? "مش مسموح للحساب ده يعمل مخزن من الداشبورد لسه."
+        : "إنشاء المخزن فشل: " + ((e && e.message) || "خطأ غير معروف");
+    return renderNewStore();
+  }
+}
+
+function renderStoreCreated() {
+  state.route = "store-created";
+  const st = state.createdStore || {};
+  root.innerHTML = shell(
+    `<main class="content">
+      <div class="card">
+        <div class="card-title">اتعمل المخزن</div>
+        <div class="dev-card-grid" style="margin-top:4px">
+          <div><span class="lbl">المخزن</span><b>${esc(st.name || "—")}</b></div>
+          <div><span class="lbl">الكود</span><b class="num" id="new-store-code">${esc(st.code || "—")}</b></div>
+        </div>
+        <p class="muted small form-hint" style="margin-top:12px">اكتب الكود ده في الجهاز وقت الإعداد عشان ينضم للمخزن. هتلاقيه تحت اسم المخزن في القائمة برضه.</p>
+        <div class="key-actions">
+          <button class="btn" data-act="copy-code" data-code="${esc(st.code || "")}" data-target="new-store-code">نسخ الكود</button>
+          <button class="btn primary" data-act="stores">تم</button>
+        </div>
+      </div>
+    </main>`,
+    { title: "مخزن جديد", subtitle: "خلاص", logout: true }
   );
 }
 
@@ -488,9 +585,9 @@ function deviceCard(d) {
         <button class="text-btn" data-act="rekey" data-id="${esc(d.device_id || "")}" data-label="${esc(label)}">مفتاح جديد</button>
       </div>
       <div class="dev-card-grid">
-        <div><span class="lbl">المخزن</span><b>${esc(d.store_name || d.store_code || "—")}</b></div>
+        <div><span class="lbl">المخزن</span><b class="${d.store_id ? "" : "muted"}">${d.store_id ? esc(d.store_name || d.store_code || "—") : "لسه مش مختار مخزن"}</b></div>
         <div><span class="lbl">آخر مزامنة</span><b>${esc(fmtRel(d.last_seen_at))}</b></div>
-        <div><span class="lbl">آخر مستخدم</span><b>${esc(d.last_user || "—")}</b></div>
+        <div><span class="lbl">الحساب</span><b class="num">${esc(d.owner_email || "—")}</b></div>
         <div><span class="lbl">المفتاح</span><b class="num">${d.key_prefix ? esc(d.key_prefix) + "…" : "—"}</b></div>
       </div>
     </div>`;
@@ -1346,6 +1443,20 @@ document.addEventListener("click", async (e) => {
     return copyCode(el.getAttribute("data-code") || "", el.getAttribute("data-target") || "");
   }
 
+  if (act === "store-new") {
+    state.storeForm = { name: "", err: null };
+    return renderNewStore();
+  }
+
+  if (act === "store-create") {
+    return submitStore();
+  }
+
+  if (act === "stores") {
+    state.createdStore = null;
+    return renderStores();
+  }
+
   if (act === "devices") {
     return openDevices();
   }
@@ -1410,6 +1521,11 @@ document.addEventListener("click", async (e) => {
       state.devForm = { storeId: null, serial: "", name: "", err: null };
       return renderDevices();
     }
+    if (state.route === "store-created") {
+      state.createdStore = null;
+      return renderStores();
+    }
+    if (state.route === "store-new") return renderStores();
     if (state.route === "devices") return renderStores();
     state.store = null;
     state.movements = null;

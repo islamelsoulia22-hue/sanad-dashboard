@@ -116,6 +116,72 @@ async function view(name, build) {
   return data || [];
 }
 
+async function table(name, cols, build) {
+  const sb = await getClient();
+  let q = sb.schema(SCHEMA).from(name).select(cols || "*");
+  if (build) q = build(q);
+  const { data, error } = await q;
+  if (error) {
+    const e = new Error(error.message);
+    e.table = name;
+    e.code = error.code;
+    throw e;
+  }
+  return data || [];
+}
+
+/* كود المخزن بنفس قاعدة التطبيق: 'ST-' + أول 8 حروف من sha256(email|name).
+ * الإيميل بيتطبع lowercase وبمسافات متشالة، فلو التطبيق بيعمل نفس الحاجة
+ * الكود هيطلع زي بعضه. */
+export async function storeCode(email, name) {
+  const norm = String(email || "").trim().toLowerCase();
+  const raw = norm + "|" + String(name || "").trim();
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+  const hex = Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return "ST-" + hex.slice(0, 8);
+}
+
+/* مخازن الحساب: stores المفلترة بـ owner_email بتاع المستخدم اللي داخل. */
+export async function fetchMyStores(email) {
+  if (demoMode) {
+    const rows = demo.stores.slice();
+    if (demoSession && demoSession.role === "store") return rows.slice(0, 1);
+    return rows;
+  }
+  if (!email) return [];
+  return table("stores", "id, code, name, owner_email, active, created_at", (q) =>
+    q.eq("owner_email", email).order("created_at", { ascending: true })
+  );
+}
+
+/* إضافة مخزن من الداشبورد: بيكتب owner_email والكود بنفس قاعدة التطبيق. */
+export async function createStore(name, email) {
+  const clean = String(name || "").trim();
+  if (!clean) throw new Error("اكتب اسم المخزن");
+  const code = await storeCode(email, clean);
+  if (demoMode) {
+    return { id: "demo-" + code.slice(3), code, name: clean, owner_email: email };
+  }
+  const sb = await getClient();
+  const { data, error } = await sb
+    .schema(SCHEMA)
+    .from("stores")
+    .insert({ code, name: clean, owner_email: email })
+    .select("id, code, name, owner_email")
+    .single();
+  if (error) {
+    const e = new Error(error.message);
+    e.code = error.code;
+    if (error.code === "23505") e.kind = "code_taken";
+    else if (error.code === "42501") e.kind = "no_permission";
+    else e.kind = "other";
+    throw e;
+  }
+  return data;
+}
+
 export async function fetchStores() {
   if (demoMode) {
     const rows = demo.stores.slice();
@@ -126,6 +192,13 @@ export async function fetchStores() {
 }
 
 export async function fetchAllDevices() {
+  if (!demoMode) {
+    return table(
+      "devices",
+      "id, serial, name, store_id, owner_email, app_version, last_seen_at, last_user, active, created_at",
+      (q) => q.order("created_at", { ascending: true })
+    ).catch(() => []);
+  }
   if (demoMode) {
     /* في الوضع التجريبي نحاكي نفس تقييد RLS: مستخدم المخزن يشوف أجهزة مخزنه بس */
     if (demoSession && demoSession.role === "store") {
