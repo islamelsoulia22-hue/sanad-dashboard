@@ -156,6 +156,7 @@ function renderLogin() {
         </label>
         <button class="btn primary" type="submit" ${api.demoMode ? "disabled" : ""}>دخول</button>
         <div class="form-err" id="login-err">${esc(state.loginErr || "")}</div>
+        ${api.demoMode ? "" : `<button class="btn ghost" type="button" data-act="signup">حساب جديد</button>`}
       </form>
       ${
         api.demoMode
@@ -198,10 +199,94 @@ function renderLogin() {
   }
 }
 
+/* ------------------------------ حساب جديد ------------------------------ */
+
+function renderSignup() {
+  state.route = "signup";
+  root.innerHTML = `
+    <div class="login-wrap">
+      <div class="login-brand">
+        <div class="logo">س</div>
+        <h1>حساب جديد</h1>
+        <p>اعمل حسابك وابدأ من موبايلك</p>
+      </div>
+      <form class="card login-form" id="signup-form" novalidate>
+        <label>الإيميل
+          <input type="email" name="email" inputmode="email" autocomplete="username" placeholder="name@example.com" required>
+        </label>
+        <label>الباسورد
+          <input type="password" name="password" autocomplete="new-password" placeholder="٦ حروف على الأقل" required>
+        </label>
+        <label>تأكيد الباسورد
+          <input type="password" name="password2" autocomplete="new-password" placeholder="اكتبه تاني" required>
+        </label>
+        <button class="btn primary" type="submit">إنشاء الحساب</button>
+        <div class="form-err" id="signup-err">${esc(state.signupErr || "")}</div>
+        <button class="btn ghost" type="button" data-act="login">عندي حساب بالفعل</button>
+      </form>
+      <p class="foot">سند · متابعة المخازن والحركات</p>
+    </div>`;
+
+  const form = document.getElementById("signup-form");
+  if (form) {
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const email = String(fd.get("email") || "").trim();
+      const password = String(fd.get("password") || "");
+      const password2 = String(fd.get("password2") || "");
+      const fail = (m) => {
+        state.signupErr = m;
+        renderSignup();
+      };
+      if (!email || !email.includes("@")) return fail("اكتب إيميل صح");
+      if (password.length < 6) return fail("الباسورد لازم ٦ حروف على الأقل");
+      if (password !== password2) return fail("الباسورد مش متطابق");
+      setBusy(true);
+      try {
+        const res = await api.signUp(email, password);
+        state.signupErr = null;
+        if (!res.session) {
+          state.pendingEmail = email;
+          return renderSignupSent();
+        }
+        state.session = res.session;
+        await loadFleet();
+        state.firstRun = true;
+        renderStores();
+      } catch (err) {
+        state.signupErr = err.message || "إنشاء الحساب فشل";
+        renderSignup();
+      } finally {
+        setBusy(false);
+      }
+    });
+  }
+}
+
+function renderSignupSent() {
+  state.route = "signup-sent";
+  root.innerHTML = `
+    <div class="login-wrap">
+      <div class="login-brand">
+        <div class="logo">س</div>
+        <h1>اتعمل الحساب</h1>
+        <p>فاضل خطوة واحدة</p>
+      </div>
+      <div class="card">
+        <div class="card-title">أكّد الإيميل</div>
+        <p class="muted small form-hint">بعتنا رسالة تأكيد على <b class="num">${esc(state.pendingEmail || "")}</b>. افتح الرسالة واضغط اللينك اللي فيها، وبعد كده ادخل بحسابك.</p>
+        <button class="btn primary form-submit" data-act="login">رجعت، ادخل</button>
+      </div>
+      <p class="foot">سند · متابعة المخازن والحركات</p>
+    </div>`;
+}
+
 /* ------------------------------ كل المخازن ------------------------------ */
 
 async function loadFleet() {
   const [stores, devices] = await Promise.all([api.fetchStores(), api.fetchAllDevices()]);
+  state.accountCode = await api.fetchAccountCode().catch(() => null);
   state.stores = stores || [];
   state.devices = devices || [];
   state.lastLoad = new Date().toISOString();
@@ -247,7 +332,10 @@ function storeCard(s) {
       <div class="sc-head">
         <div>
           <div class="sc-name">${esc(s.store_name || s.store_code)}</div>
-          <div class="sc-code">${esc(s.store_code || "")}</div>
+          <div class="sc-code-row">
+            <span class="sc-code">${esc(s.store_code || "")}</span>
+            ${s.store_code ? `<span class="code-copy" data-act="copy-code" data-code="${esc(s.store_code)}">نسخ</span>` : ""}
+          </div>
         </div>
         ${alarms > 0 ? `<span class="pill bad">${num(alarms, 0)} بالسالب</span>` : `<span class="pill ok">سليم</span>`}
       </div>
@@ -277,12 +365,30 @@ function storeCard(s) {
     </button>`;
 }
 
+function accountCodeCard() {
+  const code = state.accountCode;
+  const email = api.currentUserLabel(state.session);
+  if (!code) return "";
+  return `
+    <section class="card acct-card">
+      <div class="acct-head">
+        <div>
+          <div class="acct-lbl">كود حسابك</div>
+          <div class="acct-code" id="acct-code">${esc(code)}</div>
+        </div>
+        <button class="text-btn" data-act="copy-code" data-code="${esc(code)}" data-target="acct-code">نسخ</button>
+      </div>
+      <p class="muted small acct-note">الكود ده بتكتبه مرة واحدة في كل جهاز وقت الإعداد، عشان الجهاز يبقى على حسابك. اللي معاه الكود يبقى على حسابك، فمتديش لحد.</p>
+      ${email ? `<div class="acct-mail"><span class="lbl">الحساب</span><b class="num">${esc(email)}</b></div>` : ""}
+    </section>`;
+}
+
 function renderStores() {
   state.route = "stores";
   const t = totals();
   const cards = state.stores.length
     ? state.stores.map(storeCard).join("")
-    : `<div class="card empty">مفيش مخازن ظاهرة لحسابك.<br><span class="muted">لو المفروض تشوف مخزن، اطلب من المالك يربط حسابك بالمخزن.</span></div>`;
+    : `<div class="card empty">مفيش مخازن على حسابك لسه.<br><span class="muted">سجّل جهازك الأول من برنامج السيرفر، وهو هيعمل مخزنه ويظهر هنا.</span></div>`;
 
   root.innerHTML = shell(
     `<main class="content">
@@ -308,6 +414,7 @@ function renderStores() {
         </div>
         <span class="ec-go">‹</span>
       </button>
+      ${accountCodeCard()}
       <button class="entry-card" data-act="devices">
         <div class="ec-text">
           <b>الأجهزة</b>
@@ -319,6 +426,7 @@ function renderStores() {
         <h2>المخازن</h2>
         <span class="muted small">${num(state.stores.length, 0)} مخزن · تحديث ${esc(fmtTime(state.lastLoad))}</span>
       </div>
+      ${state.stores.length ? `<p class="muted small code-note">كود المخزن هو اللي بتكتبه في الجهاز التاني وقت الإعداد عشان ينضم لنفس المخزن.</p>` : ""}
       <div class="store-list">${cards}</div>
     </main>`,
     { title: "سند", subtitle: api.currentUserLabel(state.session), logout: true, refresh: true }
@@ -706,7 +814,10 @@ function renderStore() {
         <div class="sh-head">
           <div>
             <div class="sh-name">${esc(s.store_name || s.store_code)}</div>
-            <div class="sh-code">${esc(s.store_code || "")}</div>
+            <div class="sh-code-row">
+              <span class="sh-code">${esc(s.store_code || "")}</span>
+              ${s.store_code ? `<span class="code-copy" data-act="copy-code" data-code="${esc(s.store_code)}">نسخ</span>` : ""}
+            </div>
           </div>
           ${Number(s.open_alarms) > 0 ? `<span class="pill bad">${num(s.open_alarms, 0)} بالسالب</span>` : `<span class="pill ok">سليم</span>`}
         </div>
@@ -1220,6 +1331,21 @@ document.addEventListener("click", async (e) => {
     return;
   }
 
+  if (act === "signup") {
+    state.signupErr = null;
+    return renderSignup();
+  }
+
+  if (act === "login") {
+    state.signupErr = null;
+    state.loginErr = null;
+    return renderLogin();
+  }
+
+  if (act === "copy-code") {
+    return copyCode(el.getAttribute("data-code") || "", el.getAttribute("data-target") || "");
+  }
+
   if (act === "devices") {
     return openDevices();
   }
@@ -1371,6 +1497,43 @@ window.sanadBack = function sanadBack() {
   }
   return false;
 };
+
+/* نسخ كود (كود الحساب أو كود المخزن). لو الحافظة مقفولة، بنحدد النص
+ * نفسه عشان المستخدم ينسخه بصباعه. */
+async function copyCode(code, targetId) {
+  if (!code) return;
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(code);
+    ok = true;
+  } catch (e) {
+    ok = false;
+  }
+  if (!ok) {
+    try {
+      const el = targetId ? document.getElementById(targetId) : null;
+      const r = document.createRange();
+      if (el) r.selectNodeContents(el);
+      else return;
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+      ok = document.execCommand && document.execCommand("copy");
+    } catch (e) {
+      ok = false;
+    }
+  }
+  if (ok) {
+    const btn = document.querySelector('[data-act="copy-code"][data-code="' + code.replace(/"/g, '') + '"]');
+    if (btn) {
+      const old = btn.textContent;
+      btn.textContent = "اتنسخ ✓";
+      setTimeout(() => {
+        btn.textContent = old;
+      }, 1600);
+    }
+  }
+}
 
 /* ------------------------------ التشغيل ------------------------------ */
 

@@ -47,6 +47,40 @@ export async function signIn(email, password) {
   return data.session;
 }
 
+/* إنشاء حساب جديد. بيرجع { session, needsConfirm }:
+ * session موجودة لو التأكيد بالإيميل مقفول، و needsConfirm لو السيرفر بيطلب
+ * تأكيد الإيميل الأول. */
+export async function signUp(email, password) {
+  if (demoMode) {
+    demoSession = { demo: true, role: "new", email };
+    return { session: demoSession, needsConfirm: false };
+  }
+  const sb = await getClient();
+  const { data, error } = await sb.auth.signUp({ email, password });
+  if (error) throw new Error(translateAuthError(error.message));
+  return { session: data.session || null, needsConfirm: !data.session, user: data.user || null };
+}
+
+/* كود الحساب: بيتقري من الدالة اللي في قاعدة البيانات. اسم الدالة في
+ * config.js (accountCodeRpc) لحد ما يتأكد من اللي بيبني السكيما، ومش
+ * بنخترع اسم هنا. لو الاسم فاضي أو الدالة مش موجودة، بترجع null والشاشة
+ * بتخفي الكارت بدل ما تعرض كود وهمي. */
+export async function fetchAccountCode() {
+  if (demoMode) return demoSession && demoSession.role !== "new" ? "DEMO1234" : null;
+  const fn = CFG.accountCodeRpc;
+  if (!fn) return null;
+  const sb = await getClient();
+  const { data, error } = await sb.rpc(fn);
+  if (error) {
+    if (error.code === "PGRST202" || /could not find the function/i.test(error.message || "")) return null;
+    throw rpcError(error, "account_code");
+  }
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) return null;
+  if (typeof row === "string") return row;
+  return row.account_code || row.code || null;
+}
+
 export async function signOut() {
   if (demoMode) {
     demoSession = null;
@@ -314,5 +348,11 @@ function translateAuthError(msg) {
   if (m.includes("invalid login credentials")) return "الإيميل أو الباسورد غلط";
   if (m.includes("email not confirmed")) return "الإيميل مش متفعل — أكّد الإيميل الأول";
   if (m.includes("failed to fetch")) return "مش قادر أوصل للسيرفر — اتأكد من النت";
+  if (m.includes("already registered") || m.includes("already been registered")) return "الإيميل ده متسجل قبل كده. ادخل بيه بدل ما تعمل حساب جديد";
+  if (m.includes("password should be at least") || m.includes("password is too short") || m.includes("weak password"))
+    return "الباسورد ضعيف — لازم 6 حروف على الأقل";
+  if (m.includes("invalid email") || m.includes("unable to validate email") || m.includes("email address is invalid"))
+    return "الإيميل مش صح";
+  if (m.includes("signups not allowed") || m.includes("signup is disabled")) return "فتح الحسابات الجديدة مقفول دلوقتي";
   return msg || "حصل خطأ في الدخول";
 }

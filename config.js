@@ -10,5 +10,7 @@ window.SANAD_CONFIG = {
   supabaseUrl: "https://hiqapzrpjwupbzubscjy.supabase.co",
   anonKey: "sb_publishable_cpcM09msoBgiLHyPmO_4Fg_4PsSWyuJ",
   schema: "sanad",
+  /* اسم دالة كود الحساب في قاعدة البيانات — يتحدد لما يبني السكيما. فاضي = الكارت مخفي. */
+  accountCodeRpc: "",
   brand: "سند"
 };
