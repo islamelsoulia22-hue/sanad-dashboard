@@ -89,6 +89,8 @@ function syncTone(iso) {
 const MOVE_KINDS = {
   RECEIPT: { label: "استلام", dir: "in" },
   DELIVERY: { label: "تسليم", dir: "out" },
+  CASH_DELIVERY: { label: "تسليم نقدي", dir: "out" },
+  CASH_RECEIPT: { label: "استلام نقدي", dir: "in" },
   RETURN_CUST: { label: "مرتجع عميل", dir: "in" },
   RETURN_SUP: { label: "مرتجع مورد", dir: "out" },
   TRANSFER_IN: { label: "تحويل داخل", dir: "in" },
@@ -588,17 +590,17 @@ function rankRow(o) {
 
 function itemsBlock(d, errs) {
   const items = d.items || [];
-  const sold = items.length ? items[0].qty_sold != null : true;
   const metric = state.stats.itemMetric;
-  const key = sold ? (metric === "value" ? "value_sold" : "qty_sold") : metric === "value" ? "value" : "qty";
-  const altKey = sold ? (metric === "value" ? "qty_sold" : "value_sold") : metric === "value" ? "qty" : "value";
+  /* العقد بيحدد qty_sold / value_sold: حركات DELIVERY و CASH_DELIVERY بس */
+  const key = metric === "value" ? "value_sold" : "qty_sold";
+  const altKey = metric === "value" ? "qty_sold" : "value_sold";
   const rows = items
     .slice()
     .sort((a, b) => (Number(b[key]) || 0) - (Number(a[key]) || 0))
     .slice(0, 8);
   const max = Math.max(...rows.map((r) => Number(r[key]) || 0), 1);
   const head = `<div class="block-head">
-      <h2>${sold ? "الأكثر بيعًا" : "الأكثر حركة"}</h2>
+      <h2>الأكثر بيعًا</h2>
       <div class="mini-seg">
         <button data-act="item-metric" data-metric="qty" class="${metric === "qty" ? "active" : ""}">بالكمية</button>
         <button data-act="item-metric" data-metric="value" class="${metric === "value" ? "active" : ""}">بالقيمة</button>

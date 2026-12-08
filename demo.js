@@ -157,6 +157,7 @@ export function stats(period, storeId, range) {
   const share = storeId ? 0.27 : 1;
 
   // نفس شكل sanad_top_items: qty / value للحركة الكلية، و qty_sold / value_sold للبيع
+  // نفس أعمدة sanad_top_items بالحرف: qty_sold / value_sold / qty_in
   const items = ITEM_BASE.map(([code, name, unit, qty, price, soldShare], i) => {
     const q = +(qty * mult * share * (0.92 + (i % 3) * 0.06)).toFixed(2);
     const sold = +(q * soldShare).toFixed(2);
@@ -164,8 +165,6 @@ export function stats(period, storeId, range) {
       product_code: code,
       product_name: name,
       unit,
-      qty: q,
-      value: Math.round(q * price),
       qty_sold: sold,
       value_sold: Math.round(sold * price),
       qty_in: +(q - sold).toFixed(2)
