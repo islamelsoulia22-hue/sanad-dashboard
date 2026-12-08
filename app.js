@@ -303,7 +303,13 @@ async function loadFleet() {
     const sum = byId.get(st.id) || {};
     return { ...sum, store_id: st.id, store_code: st.code, store_name: st.name, owner_email: st.owner_email };
   });
-  state.devices = (devices || []).map((d) => {
+  const myEmail = (email || "").trim().toLowerCase();
+  state.devices = (devices || [])
+    .filter((d) => {
+      const o = (d.owner_email || "").trim().toLowerCase();
+      return !o || o === myEmail;
+    })
+    .map((d) => {
     const st =
       state.stores.find((x) => x.store_id && x.store_id === d.store_id) ||
       state.stores.find((x) => x.store_code && x.store_code === d.store_code);
@@ -313,7 +319,8 @@ async function loadFleet() {
       store_code: st ? st.store_code : null,
       store_name: st ? st.store_name : null
     };
-  });
+    });
+
 
   state.lastLoad = new Date().toISOString();
 }
