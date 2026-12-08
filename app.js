@@ -1,4 +1,5 @@
 import * as api from "./data.js";
+import * as charts from "./charts.js";
 
 const root = document.getElementById("app");
 
@@ -22,7 +23,7 @@ const state = {
     data: null,
     errors: {},
     itemMetric: "qty",
-    storeMetric: "movements",
+    storeMetric: "sales",
     openAlerts: null,
     alertItems: {}
   }
@@ -302,7 +303,10 @@ async function loadFleet() {
   const byId = new Map((summary || []).map((r) => [r.store_id, r]));
   state.stores = (mine || []).map((st) => {
     const sum = byId.get(st.id) || {};
-    return { ...sum, store_id: st.id, store_code: st.code, store_name: st.name, owner_email: st.owner_email };
+    const id = st.id || st.store_id;
+    const code = st.code || st.store_code;
+    const name = st.name || st.store_name;
+    return { ...sum, store_id: id, store_code: code, store_name: name, owner_email: st.owner_email };
   });
   const myEmail = (email || "").trim().toLowerCase();
   state.devices = (devices || [])
@@ -1029,7 +1033,9 @@ function storeRows(d) {
       store_name: s.store_name,
       movements: d.movementCounts && d.movementCounts[s.store_id] != null ? d.movementCounts[s.store_id] : null,
       sales: 0,
-      invoices: 0
+      invoices: 0,
+      stock_value: Number(s.stock_value_cost) || 0,
+      stock_qty: Number(s.stock_qty_total) || 0
     });
   });
   (d.invoices || [])
@@ -1077,7 +1083,6 @@ function itemsBlock(d, errs) {
     .slice()
     .sort((a, b) => (Number(b[key]) || 0) - (Number(a[key]) || 0))
     .slice(0, 8);
-  const max = Math.max(...rows.map((r) => Number(r[key]) || 0), 1);
   const head = `<div class="block-head">
       <h2>الأكثر بيعًا</h2>
       <div class="mini-seg">
@@ -1086,87 +1091,82 @@ function itemsBlock(d, errs) {
       </div>
     </div>`;
   if (!rows.length) return `<section class="block">${head}${note(errs.items, "مفيش حركة على الأصناف في الفترة دي.")}</section>`;
-  const body = rows
-    .map((it, i) =>
-      rankRow({
-        i,
-        name: it.product_name || it.product_code,
-        sub: it.product_code,
-        main: metric === "value" ? money(it[key]) : num(it[key], 2) + " " + unitLabel(it.unit),
-        alt: metric === "value" ? num(it[altKey], 2) + " " + unitLabel(it.unit) : money(it[altKey]),
-        pct: ((Number(it[key]) || 0) / max) * 100
-      })
-    )
-    .join("");
-  return `<section class="block">${head}${body}</section>`;
+  const bars = charts.hBarRows(
+    rows.map((it) => ({
+      name: it.product_name || it.product_code,
+      subHtml:
+        (it.product_code ? `<span class="num">${esc(it.product_code)}</span> · ` : "") +
+        (metric === "value" ? num(it[altKey], 2) + " " + unitLabel(it.unit) : money(it[altKey])),
+      value: Number(it[key]) || 0,
+      valueText: metric === "value" ? money(it[key]) : num(it[key], 2) + " " + unitLabel(it.unit)
+    }))
+  );
+  return `<section class="block">${head}${bars}</section>`;
 }
 
 function storesBlock(d, errs) {
-  const metric = state.stats.storeMetric;
-  const key = metric === "sales" ? "sales" : "movements";
+  const metric = state.stats.storeMetric || "sales";
+  const key = metric === "sales" ? "sales" : metric === "stock" ? "stock_value" : "movements";
   const rows = storeRows(d)
     .slice()
     .sort((a, b) => (Number(b[key]) || 0) - (Number(a[key]) || 0));
-  const max = Math.max(...rows.map((r) => Number(r[key]) || 0), 1);
   const head = `<div class="block-head">
-      <h2>أكثر المخازن حركة</h2>
-      <div class="mini-seg">
-        <button data-act="store-metric" data-metric="movements" class="${metric === "movements" ? "active" : ""}">حركات</button>
+      <h2>المخازن</h2>
+      <div class="mini-seg three">
         <button data-act="store-metric" data-metric="sales" class="${metric === "sales" ? "active" : ""}">مبيعات</button>
+        <button data-act="store-metric" data-metric="stock" class="${metric === "stock" ? "active" : ""}">قيمة المخزون</button>
+        <button data-act="store-metric" data-metric="movements" class="${metric === "movements" ? "active" : ""}">حركات</button>
       </div>
     </div>`;
   if (!rows.length) return `<section class="block">${head}${note(errs.stores || errs.movements, "مفيش بيانات مخازن.")}</section>`;
-  const body = rows
-    .map((r, i) =>
-      rankRow({
-        i,
-        name: r.store_name || r.store_code,
-        sub: r.store_code,
-        main: metric === "sales" ? money(r.sales) : r.movements == null ? "—" : num(r.movements, 0) + " حركة",
-        alt:
-          metric === "sales"
-            ? (r.movements == null ? "—" : num(r.movements, 0) + " حركة") + " · " + num(r.invoices, 0) + " فاتورة"
-            : money(r.sales),
-        pct: ((Number(r[key]) || 0) / max) * 100,
-        storeId: r.store_id
-      })
-    )
-    .join("");
-  return `<section class="block">${head}${body}</section>`;
-}
-
-function alertDetail(a, rows) {
-  const codes = [].concat(a.negative_products || [], a.out_products || []);
-  const total = Number(a.items_out) + Number(a.items_negative);
-  if (!rows) return `<div class="alert-items"><div class="ai-row"><span class="muted tiny">جاري تحميل الأصناف…</span></div></div>`;
-  if (!codes.length) return `<div class="alert-items"><div class="ai-row"><span class="muted tiny">مفيش تفاصيل</span></div></div>`;
-  const list = codes.map((code) => {
-    const row = (rows || []).find((r) => r.product_code === code);
-    const q = row ? Number(row.qty) : null;
-    return `<div class="ai-row"><span>${esc(row ? row.product_name || row.product_code : code)}</span><b class="${q != null && q < 0 ? "bad" : ""}"><span class="num">${q == null ? "—" : num(q, 2)}</span></b></div>`;
-  });
-  const more = total > codes.length ? `<div class="ai-row"><span class="muted tiny">و${num(total - codes.length, 0)} صنف كمان</span></div>` : "";
-  return `<div class="alert-items">${list.join("")}${more}</div>`;
+  const valText = (r) =>
+    metric === "sales"
+      ? money(r.sales)
+      : metric === "stock"
+      ? money(r.stock_value)
+      : r.movements == null
+      ? "—"
+      : num(r.movements, 0) + " حركة";
+  const subText = (r) =>
+    metric === "sales"
+      ? (r.movements == null ? "—" : num(r.movements, 0) + " حركة") + " · " + num(r.invoices, 0) + " فاتورة"
+      : metric === "stock"
+      ? num(r.stock_qty, 0) + " وحدة في المخزن"
+      : money(r.sales) + " مبيعات";
+  const bars = charts.hBarRows(
+    rows.map((r) => ({
+      name: r.store_name || r.store_code,
+      subHtml: (r.store_code ? `<span class="num">${esc(r.store_code)}</span> · ` : "") + subText(r),
+      value: Number(r[key]) || 0,
+      valueText: valText(r),
+      storeId: r.store_id
+    }))
+  );
+  return `<section class="block">${head}${bars}</section>`;
 }
 
 function alertsBlock(d, errs) {
   const rows = (d.alerts || []).filter((a) => Number(a.items_out) + Number(a.items_negative) > 0);
   const head = `<h2>أصناف خلص رصيدها</h2>`;
   if (!rows.length) return `<section class="block">${head}${note(errs.alerts, "مفيش أصناف بالسالب أو بصفر.")}</section>`;
-  const body = rows
-    .map((a) => {
-      const total = Number(a.items_out) + Number(a.items_negative);
-      const open = state.stats.openAlerts === a.store_id;
-      return `<button class="alert-row" data-act="alerts-toggle" data-id="${esc(a.store_id)}">
-          <div class="ar-main">
-            <b>${esc(a.store_name || a.store_code)}</b>
-            <small>${num(a.items_negative, 0)} بالسالب · ${num(a.items_out, 0)} صفر</small>
-          </div>
-          <span class="pill bad">${num(total, 0)} صنف</span>
-        </button>${open ? alertDetail(a, state.stats.alertItems[a.store_id]) : ""}`;
-    })
-    .join("");
-  return `<section class="block">${head}${body}</section>`;
+  const bars = charts.stackRows(
+    rows.map((a) => ({
+      name: a.store_name || a.store_code,
+      storeId: a.store_id,
+      parts: [
+        { value: a.items_negative, cls: "neg" },
+        { value: a.items_out, cls: "out" }
+      ],
+      valueText: num(Number(a.items_negative) + Number(a.items_out), 0) + " صنف"
+    }))
+  );
+  const legend = `<div class="stack-legend">
+      <span><i class="sw neg"></i>بالسالب</span>
+      <span><i class="sw out"></i>صفر</span>
+    </div>`;
+  const open = rows.find((a) => state.stats.openAlerts === a.store_id);
+  const detail = open ? `<div class="stack-detail">${alertDetail(open, state.stats.alertItems[open.store_id])}</div>` : "";
+  return `<section class="block">${head}${legend}${bars}${detail}</section>`;
 }
 
 function devicesBlock() {
@@ -1318,7 +1318,8 @@ function trendBlock(d) {
         <h2>${title}</h2>
         <span class="muted small">${esc(series.caption)}</span>
       </div>
-      ${total > 0 ? lineChartSvg(series) : `<div class="card empty">مفيش مبيعات مسجلة في الفترة دي.</div>`}
+      ${charts.barChartSvg(series.points, { aria: title, emptyText: "مفيش مبيعات في الفترة دي" })}
+      <div class="chart-foot"><span>إجمالي الفترة</span><b>${money(total)}</b></div>
     </section>`;
 }
 
@@ -1328,20 +1329,18 @@ function shareBlock(d) {
     .sort((a, b) => b.sales - a.sales);
   const total = rows.reduce((a, r) => a + r.sales, 0);
   if (!total) return "";
-  const legend = rows
-    .map((r, i) => {
-      const pct = Math.round((r.sales / total) * 100);
-      return `<div class="donut-row">
-          <i class="sw" style="background:${SERIES_COLORS[i % SERIES_COLORS.length]}"></i>
-          <span class="dn">${esc(r.store_name || r.store_code)}</span>
-          <b>${num(pct, 0)}%</b>
-          <small>${money(r.sales)}</small>
-        </div>`;
-    })
-    .join("");
-  return `<section class="chart-card">
+  const bars = charts.hBarRows(
+    rows.map((r) => ({
+      name: r.store_name || r.store_code,
+      subHtml: r.store_code ? `<span class="num">${esc(r.store_code)}</span>` : "",
+      value: r.sales,
+      valueText: money(r.sales) + " · " + num(Math.round((r.sales / total) * 100), 0) + "%",
+      storeId: r.store_id
+    }))
+  );
+  return `<section class="block">
       <div class="block-head"><h2>نصيب كل مخزن من المبيعات</h2></div>
-      <div class="donut-wrap">${donutSvg(rows)}<div class="donut-legend">${legend}</div></div>
+      ${bars}
     </section>`;
 }
 
