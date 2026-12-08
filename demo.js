@@ -67,10 +67,10 @@ export const stores = [
 ];
 
 export const devices = [
-  { device_id: "d1", serial: "HN-88231", name: "هاند المخزن ١", store_code: "WH-MAIN", store_name: "المخزن الرئيسي", app_version: "1.2.30", last_seen_at: mins(3), last_user: "اسلام", active: true },
-  { device_id: "d2", serial: "HN-88244", name: "هاند المخزن ٢", store_code: "WH-MAIN", store_name: "المخزن الرئيسي", app_version: "1.2.30", last_seen_at: mins(57), last_user: "محمود", active: true },
-  { device_id: "d3", serial: "ZB-11902", name: "هاند طنطا", store_code: "WH-TANTA", store_name: "مخزن طنطا", app_version: "1.2.28", last_seen_at: mins(41), last_user: "سيد", active: true },
-  { device_id: "d4", serial: "ZB-11988", name: "هاند المحلة", store_code: "WH-MAHALLA", store_name: "مخزن المحلة", app_version: "1.2.21", last_seen_at: hours(9), last_user: "حسن", active: true }
+  { key_prefix: "a1b2c3", device_id: "d1", serial: "HN-88231", name: "هاند المخزن ١", store_code: "WH-MAIN", store_name: "المخزن الرئيسي", app_version: "1.2.30", last_seen_at: mins(3), last_user: "اسلام", active: true },
+  { key_prefix: "9f8e7d", device_id: "d2", serial: "HN-88244", name: "هاند المخزن ٢", store_code: "WH-MAIN", store_name: "المخزن الرئيسي", app_version: "1.2.30", last_seen_at: mins(57), last_user: "محمود", active: true },
+  { key_prefix: "c0ffee", device_id: "d3", serial: "ZB-11902", name: "هاند طنطا", store_code: "WH-TANTA", store_name: "مخزن طنطا", app_version: "1.2.28", last_seen_at: mins(41), last_user: "سيد", active: true },
+  { key_prefix: "5d4c3b", device_id: "d4", serial: "ZB-11988", name: "هاند المحلة", store_code: "WH-MAHALLA", store_name: "مخزن المحلة", app_version: "1.2.21", last_seen_at: hours(9), last_user: "حسن", active: true }
 ];
 
 const MOVES = [

@@ -308,6 +308,13 @@ function renderStores() {
         </div>
         <span class="ec-go">‹</span>
       </button>
+      <button class="entry-card" data-act="devices">
+        <div class="ec-text">
+          <b>الأجهزة</b>
+          <small>تسجيل جهاز جديد · مفتاح الجهاز · آخر مزامنة</small>
+        </div>
+        <span class="ec-go">‹</span>
+      </button>
       <div class="sec-head">
         <h2>المخازن</h2>
         <span class="muted small">${num(state.stores.length, 0)} مخزن · تحديث ${esc(fmtTime(state.lastLoad))}</span>
@@ -316,6 +323,256 @@ function renderStores() {
     </main>`,
     { title: "سند", subtitle: api.currentUserLabel(state.session), logout: true, refresh: true }
   );
+}
+
+/* ------------------------------ شاشة الأجهزة ------------------------------ */
+
+async function loadDevices() {
+  try {
+    state.devices = await api.fetchAllDevices();
+    state.devErr = null;
+  } catch (e) {
+    state.devices = [];
+    state.devErr = e;
+  }
+}
+
+async function openDevices() {
+  state.route = "devices";
+  state.devErr = null;
+  state.newKey = null;
+  renderDevices();
+  await loadDevices();
+  renderDevices();
+}
+
+function deviceGroups() {
+  const groups = new Map();
+  const order = [];
+  for (const s of state.stores || []) {
+    const code = s.store_code || s.store_id;
+    groups.set(code, { code, name: s.store_name || s.store_code, rows: [] });
+    order.push(code);
+  }
+  for (const d of state.devices || []) {
+    const code = d.store_code || "—";
+    if (!groups.has(code)) {
+      groups.set(code, { code, name: d.store_name || code, rows: [] });
+      order.push(code);
+    }
+    groups.get(code).rows.push(d);
+  }
+  return order.map((c) => groups.get(c)).filter((g) => g.rows.length);
+}
+
+function deviceCard(d) {
+  const label = d.name || d.serial || "جهاز";
+  return `
+    <div class="dev-card">
+      <div class="dev-card-head">
+        <div class="dev-card-id">
+          <span class="dot ${syncTone(d.last_seen_at)}"></span>
+          <div>
+            <div class="dev-card-name">${esc(label)}</div>
+            <div class="dev-card-serial">${esc(d.serial || "")}</div>
+          </div>
+        </div>
+        <button class="text-btn" data-act="rekey" data-id="${esc(d.device_id || "")}" data-label="${esc(label)}">مفتاح جديد</button>
+      </div>
+      <div class="dev-card-grid">
+        <div><span class="lbl">المخزن</span><b>${esc(d.store_name || d.store_code || "—")}</b></div>
+        <div><span class="lbl">آخر مزامنة</span><b>${esc(fmtRel(d.last_seen_at))}</b></div>
+        <div><span class="lbl">آخر مستخدم</span><b>${esc(d.last_user || "—")}</b></div>
+        <div><span class="lbl">المفتاح</span><b class="num">${d.key_prefix ? esc(d.key_prefix) + "…" : "—"}</b></div>
+      </div>
+    </div>`;
+}
+
+function renderDevices() {
+  state.route = "devices";
+  const rows = state.devices || [];
+  const nowMs = Date.now();
+  const stale = rows.filter((d) => !d.last_seen_at || nowMs - new Date(d.last_seen_at).getTime() > 6 * 3600000).length;
+  const groups = deviceGroups();
+  const body = groups.length
+    ? groups
+        .map(
+          (g) => `
+      <div class="sec-head">
+        <h2>${esc(g.name)}</h2>
+        <span class="muted small">${num(g.rows.length, 0)} جهاز</span>
+      </div>
+      <div class="dev-list">${g.rows.map(deviceCard).join("")}</div>`
+        )
+        .join("")
+    : `<div class="card empty">${
+        state.devErr
+          ? "مش قادر أقرأ الأجهزة: " + esc(state.devErr.message || "")
+          : "مفيش أجهزة متسجلة لسه.<br><span class=\"muted\">سجّل جهاز من الزرار فوق، وحط المفتاح في برنامج السيرفر.</span>"
+      }</div>`;
+
+  root.innerHTML = shell(
+    `<main class="content">
+      ${demoBanner()}
+      <section class="kpis">
+        <div class="kpi"><span>أجهزة مسجلة</span><b>${num(rows.length, 0)}</b></div>
+        <div class="kpi"><span>متأخرة +٦ ساعات</span><b class="${stale ? "bad" : "good"}">${num(stale, 0)}</b></div>
+      </section>
+      <button class="btn primary" data-act="device-new">تسجيل جهاز جديد</button>
+      ${body}
+    </main>`,
+    { title: "الأجهزة", subtitle: "تسجيل الأجهزة ومفاتيحها", back: true, refresh: true, logout: true }
+  );
+}
+
+function renderNewDevice() {
+  state.route = "device-new";
+  const stores = state.stores || [];
+  const f = state.devForm || (state.devForm = {});
+  const picked = f.storeId || (stores[0] && stores[0].store_id) || "";
+  const options = stores
+    .map(
+      (s) =>
+        `<option value="${esc(s.store_id)}"${s.store_id === picked ? " selected" : ""}>${esc(s.store_name || s.store_code)}</option>`
+    )
+    .join("");
+  const err = f.err ? `<div class="banner warn">${esc(f.err)}</div>` : "";
+
+  root.innerHTML = shell(
+    `<main class="content">
+      ${demoBanner()}
+      <div class="card">
+        <div class="card-title">جهاز جديد</div>
+        <p class="muted small form-hint">اكتب سيريال الجهاز، والمفتاح هيطلع لك مرة واحدة تحطه في برنامج السيرفر جنب السيريال.</p>
+        <div class="login-form">
+          <label>المخزن<select id="dev-store">${options || `<option value="">مفيش مخازن متاحة</option>`}</select></label>
+          <label>سيريال الجهاز<input id="dev-serial" autocomplete="off" autocapitalize="characters" placeholder="مثال: WH1-PC-014" value="${esc(f.serial || "")}" /></label>
+          <label>اسم الجهاز (اختياري)<input id="dev-name" autocomplete="off" placeholder="مثال: كاشير المخزن الرئيسي" value="${esc(f.name || "")}" /></label>
+        </div>
+        ${err}
+        <button class="btn primary form-submit" data-act="device-submit"${stores.length ? "" : " disabled"}>تسجيل وإظهار المفتاح</button>
+      </div>
+    </main>`,
+    { title: "تسجيل جهاز", subtitle: "المفتاح يظهر مرة واحدة", back: true, logout: true }
+  );
+}
+
+function renderKeyReveal() {
+  state.route = "device-key";
+  const k = state.newKey;
+  if (!k || !k.key) return renderDevices();
+  const store = (state.stores || []).find((s) => s.store_id === k.store_id);
+  root.innerHTML = shell(
+    `<main class="content">
+      <div class="card">
+        <div class="card-title">مفتاح الجهاز</div>
+        <p class="muted small form-hint">انسخ المفتاح ده دلوقتي وحطه في برنامج السيرفر. مش هيظهر تاني، ولو ضاع اعمل \"مفتاح جديد\" من قائمة الأجهزة.</p>
+        <div class="key-box" id="key-box">${esc(k.key)}</div>
+        <div class="dev-card-grid">
+          <div><span class="lbl">السيريال</span><b class="num">${esc(k.serial || "—")}</b></div>
+          <div><span class="lbl">المخزن</span><b>${esc(store ? store.store_name || store.store_code : k.store_id || "—")}</b></div>
+        </div>
+        <div class="key-actions">
+          <button class="btn" data-act="copy-key">نسخ المفتاح</button>
+          <button class="btn primary" data-act="key-done">تم</button>
+        </div>
+      </div>
+    </main>`,
+    { title: "مفتاح الجهاز", subtitle: "يظهر مرة واحدة", back: true, logout: true }
+  );
+}
+
+function deviceErrorText(e) {
+  const k = e && e.kind;
+  if (k === "missing") return "دالة التسجيل لسه مش متاحة على السيرفر. جرب تاني بعد شوية.";
+  if (k === "serial_taken") return "السيريال ده متسجل على جهاز تاني. لو هو نفس الجهاز، اعمل له مفتاح جديد من قائمة الأجهزة.";
+  if (k === "not_authorized") return "مش مسموح لك تسجل جهاز على المخزن ده.";
+  if (k === "invalid_serial") return "سيريال الجهاز مش صالح. اكتبه من غير مسافات.";
+  return "التسجيل فشل: " + ((e && e.message) || "خطأ غير معروف");
+}
+
+async function submitDevice() {
+  const storeId = (document.getElementById("dev-store") || {}).value || "";
+  const serial = ((document.getElementById("dev-serial") || {}).value || "").trim();
+  const name = ((document.getElementById("dev-name") || {}).value || "").trim();
+  const f = state.devForm || (state.devForm = {});
+  f.storeId = storeId;
+  f.serial = serial;
+  f.name = name;
+  f.err = null;
+  if (!storeId) {
+    f.err = "اختار المخزن الأول.";
+    return renderNewDevice();
+  }
+  if (!serial) {
+    f.err = "اكتب سيريال الجهاز.";
+    return renderNewDevice();
+  }
+  setBusy(true);
+  try {
+    const res = await api.registerDevice({ storeId, serial, name });
+    if (!res || !res.key) throw new Error("رد السيرفر مفيهوش مفتاح");
+    state.newKey = { ...res, serial: res.serial || serial, store_id: res.store_id || storeId };
+    setBusy(false);
+    await loadDevices();
+    return renderKeyReveal();
+  } catch (e) {
+    setBusy(false);
+    f.err = deviceErrorText(e);
+    return renderNewDevice();
+  }
+}
+
+async function doRekey(el) {
+  const id = el.getAttribute("data-id");
+  const label = el.getAttribute("data-label") || "الجهاز";
+  if (!id) return;
+  const ok = window.confirm("مفتاح جديد لـ " + label + "؟ المفتاح القديم هيبطل يشتغل فورًا.");
+  if (!ok) return;
+  setBusy(true);
+  try {
+    const res = await api.rekeyDevice(id);
+    if (!res || !res.key) throw new Error("رد السيرفر مفيهوش مفتاح");
+    const dev = (state.devices || []).find((d) => d.device_id === id) || {};
+    state.newKey = {
+      ...res,
+      serial: res.serial || dev.serial || "",
+      store_id: res.store_id || dev.store_id || null
+    };
+    setBusy(false);
+    await loadDevices();
+    return renderKeyReveal();
+  } catch (e) {
+    setBusy(false);
+    state.devErr = e;
+    renderDevices();
+    window.alert(deviceErrorText(e));
+  }
+}
+
+async function copyKey(btn) {
+  const box = document.getElementById("key-box");
+  const text = box ? box.textContent.trim() : "";
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    ok = true;
+  } catch (e) {
+    ok = false;
+  }
+  if (!ok && box) {
+    try {
+      const r = document.createRange();
+      r.selectNodeContents(box);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+      ok = document.execCommand && document.execCommand("copy");
+    } catch (e) {
+      ok = false;
+    }
+  }
+  btn.textContent = ok ? "تم النسخ ✓" : "حدد المفتاح بصباعك وانسخه";
 }
 
 /* ------------------------------ جوه المخزن ------------------------------ */
@@ -959,6 +1216,32 @@ document.addEventListener("click", async (e) => {
     return;
   }
 
+  if (act === "devices") {
+    return openDevices();
+  }
+
+  if (act === "device-new") {
+    state.devForm = { storeId: null, serial: "", name: "", err: null };
+    return renderNewDevice();
+  }
+
+  if (act === "device-submit") {
+    return submitDevice();
+  }
+
+  if (act === "rekey") {
+    return doRekey(el);
+  }
+
+  if (act === "copy-key") {
+    return copyKey(el);
+  }
+
+  if (act === "key-done") {
+    state.newKey = null;
+    return openDevices();
+  }
+
   if (act === "open-store") {
     return openStore(el.getAttribute("data-id"));
   }
@@ -989,6 +1272,15 @@ document.addEventListener("click", async (e) => {
   }
 
   if (act === "back") {
+    if (state.route === "device-key") {
+      state.newKey = null;
+      return openDevices();
+    }
+    if (state.route === "device-new") {
+      state.devForm = { storeId: null, serial: "", name: "", err: null };
+      return renderDevices();
+    }
+    if (state.route === "devices") return renderStores();
     state.store = null;
     state.movements = null;
     state.stock = null;
@@ -1006,6 +1298,7 @@ document.addEventListener("click", async (e) => {
       renderStats();
       return loadStats();
     }
+    if (state.route === "devices") return openDevices();
     if (state.route === "store" && state.store) return openStore(state.store.store_id);
     try {
       await loadFleet();
@@ -1029,6 +1322,51 @@ document.addEventListener("change", (e) => {
   renderStats();
   loadStats();
 });
+
+/* الهوامش بتاعة الشاشة: التطبيق اللي بيلف الصفحة (Flutter WebView) بينادي الدالة
+ * دي بارتفاع شريط الحالة من فوق والمساحة تحت، فيتفصل الـ header عنها في وضع
+ * ملء الشاشة. في المتصفح العادي مش بتنادي، والقيم تفضل صفر. */
+window.sanadSetInsets = function sanadSetInsets(top, bottom) {
+  const r = document.documentElement.style;
+  r.setProperty("--inset-top", (Number(top) || 0) + "px");
+  r.setProperty("--inset-bottom", (Number(bottom) || 0) + "px");
+  return true;
+};
+
+/* خطّاف للرجوع: التطبيق (WebView أو TWA) بينادي الدالة دي لما المستخدم يدوس
+ * زر الرجوع. ترجع true لو الشاشة اتعاملت مع الرجوع، وfalse يعني سيب التطبيق
+ * يتصرف (يقفل). الشاشات كلها حالة داخلية، مفيش URL routing. */
+window.sanadBack = function sanadBack() {
+  try {
+    if (state.route === "device-key") {
+      state.newKey = null;
+      openDevices();
+      return true;
+    }
+    if (state.route === "device-new") {
+      renderDevices();
+      return true;
+    }
+    if (state.route === "devices") {
+      renderStores();
+      return true;
+    }
+    if (state.route === "store") {
+      state.store = null;
+      state.movements = null;
+      state.stock = null;
+      renderStores();
+      return true;
+    }
+    if (state.route === "stats") {
+      renderStores();
+      return true;
+    }
+  } catch (e) {
+    return false;
+  }
+  return false;
+};
 
 /* ------------------------------ التشغيل ------------------------------ */
 

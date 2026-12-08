@@ -92,12 +92,80 @@ export async function fetchStores() {
 }
 
 export async function fetchAllDevices() {
-  if (demoMode) return demo.devices.slice();
+  if (demoMode) {
+    /* في الوضع التجريبي نحاكي نفس تقييد RLS: مستخدم المخزن يشوف أجهزة مخزنه بس */
+    if (demoSession && demoSession.role === "store") {
+      const mine = demo.stores[0];
+      return demo.devices.filter((d) => d.store_code === mine.store_code);
+    }
+    return demo.devices.slice();
+  }
   try {
     return await view("v_device_status", (q) => q.order("last_seen_at", { ascending: false, nullsFirst: false }));
   } catch (e) {
     return [];
   }
+}
+
+/* تسجيل جهاز جديد وتبديل مفتاحه: الدوال في قاعدة البيانات هي اللي بتتحقق
+ * من الصلاحية وبتولّد المفتاح، والداشبورد بيقرأ الرد بس. مفيش مفتاح بيتولّد
+ * هنا ومفيش اسم جدول أو دالة مخترعة. */
+
+function rpcError(error, action) {
+  const msg = String((error && (error.message || error.error_description)) || "rpc failed");
+  const e = new Error(msg);
+  e.action = action;
+  e.pgCode = error && error.code;
+  const low = msg.toLowerCase();
+  if (low.includes("could not find the function") || (error && error.code === "PGRST202")) e.kind = "missing";
+  else if (low.includes("serial_taken")) e.kind = "serial_taken";
+  else if (low.includes("not_authorized_store")) e.kind = "not_authorized";
+  else if (low.includes("invalid_serial")) e.kind = "invalid_serial";
+  else if (error && error.code === "42501") e.kind = "not_authorized";
+  else e.kind = "other";
+  return e;
+}
+
+function keyResult(data) {
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row || typeof row !== "object") return null;
+  return {
+    device_id: row.device_id || null,
+    store_id: row.store_id || null,
+    serial: row.serial || "",
+    key: row.key || ""
+  };
+}
+
+function demoKey() {
+  const hex = "0123456789abcdef";
+  let out = "";
+  for (let i = 0; i < 64; i++) out += hex[Math.floor(Math.random() * 16)];
+  return out;
+}
+
+/* p_store_id + p_serial + p_name → { device_id, store_id, serial, key } */
+export async function registerDevice({ storeId, serial, name }) {
+  if (demoMode) {
+    return { device_id: "demo-" + demoKey().slice(0, 8), store_id: storeId, serial, key: demoKey() };
+  }
+  const sb = await getClient();
+  const { data, error } = await sb.rpc("sanad_register_device", {
+    p_store_id: storeId,
+    p_serial: serial,
+    p_name: name || null
+  });
+  if (error) throw rpcError(error, "register");
+  return keyResult(data);
+}
+
+/* p_device_id → نفس شكل رد التسجيل، بمفتاح جديد */
+export async function rekeyDevice(deviceId) {
+  if (demoMode) return { device_id: deviceId, store_id: null, serial: "", key: demoKey() };
+  const sb = await getClient();
+  const { data, error } = await sb.rpc("sanad_rekey_device", { p_device_id: deviceId });
+  if (error) throw rpcError(error, "rekey");
+  return keyResult(data);
 }
 
 export async function fetchMovements(storeId) {
