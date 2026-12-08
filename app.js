@@ -451,6 +451,7 @@ function renderNewDevice() {
         </div>
         ${err}
         <button class="btn primary form-submit" data-act="device-submit"${stores.length ? "" : " disabled"}>تسجيل وإظهار المفتاح</button>
+        ${stores.length ? "" : `<p class="muted small form-hint" style="margin:10px 0 0">مفيش مخازن على حسابك لسه. أول جهاز يتسجل من برنامج السيرفر، مخزنه هيظهر هنا وتقدر تسجل أجهزة عليه.</p>`}
       </div>
     </main>`,
     { title: "تسجيل جهاز", subtitle: "المفتاح يظهر مرة واحدة", back: true, logout: true }
