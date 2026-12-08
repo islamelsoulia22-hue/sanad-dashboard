@@ -446,7 +446,7 @@ function renderNewDevice() {
         <p class="muted small form-hint">اكتب سيريال الجهاز، والمفتاح هيطلع لك مرة واحدة تحطه في برنامج السيرفر جنب السيريال.</p>
         <div class="login-form">
           <label>المخزن<select id="dev-store">${options || `<option value="">مفيش مخازن متاحة</option>`}</select></label>
-          <label>سيريال الجهاز<input id="dev-serial" autocomplete="off" autocapitalize="characters" placeholder="مثال: WH1-PC-014" value="${esc(f.serial || "")}" /></label>
+          <label>سيريال الجهاز<input id="dev-serial" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" dir="ltr" placeholder="WH1-PC-014" value="${esc(f.serial || "")}" /></label>
           <label>اسم الجهاز (اختياري)<input id="dev-name" autocomplete="off" placeholder="مثال: كاشير المخزن الرئيسي" value="${esc(f.name || "")}" /></label>
         </div>
         ${err}
