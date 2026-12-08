@@ -1169,6 +1169,27 @@ function alertsBlock(d, errs) {
   return `<section class="block">${head}${legend}${bars}${detail}</section>`;
 }
 
+function alertDetail(a, items) {
+  const rows = (items || [])
+    .filter((r) => Number(r.qty) <= 0)
+    .sort((x, y) => Number(x.qty) - Number(y.qty))
+    .slice(0, 25);
+  if (!rows.length) {
+    return `<div class="alert-items"><div class="muted small">مفيش أصناف بالسالب أو بصفر في المخزن ده دلوقتي.</div></div>`;
+  }
+  return `<div class="alert-items">${rows
+    .map(
+      (r) => `<div class="alert-line">
+          <span class="al-main">
+            <b>${esc(r.product_name || r.product_code)}</b>
+            <small class="num">${esc(r.product_code || "")}</small>
+          </span>
+          <span class="pill ${Number(r.qty) < 0 ? "bad" : ""}">${num(r.qty, 2)} ${esc(r.unit || "")}</span>
+        </div>`
+    )
+    .join("")}</div>`;
+}
+
 function devicesBlock() {
   const rows = staleDevices();
   const head = `<h2>أجهزة ما زامنتش من أكتر من ٦ ساعات</h2>`;
