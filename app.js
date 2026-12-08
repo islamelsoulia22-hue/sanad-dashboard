@@ -15,7 +15,17 @@ const state = {
   stockErr: null,
   loginErr: null,
   busy: false,
-  lastLoad: null
+  lastLoad: null,
+  stats: {
+    period: "day",
+    storeId: "",
+    data: null,
+    errors: {},
+    itemMetric: "qty",
+    storeMetric: "movements",
+    openAlerts: null,
+    alertItems: {}
+  }
 };
 
 /* ------------------------------ أدوات العرض ------------------------------ */
@@ -289,6 +299,13 @@ function renderStores() {
           <b class="${t.alarms > 0 ? "bad" : ""}">${num(t.alarms, 0)}</b>
         </div>
       </section>
+      <button class="entry-card" data-act="stats">
+        <div class="ec-text">
+          <b>إحصائيات الفترة</b>
+          <small>الأكثر بيعًا · حركة المخازن · الأصناف الناقصة</small>
+        </div>
+        <span class="ec-go">‹</span>
+      </button>
       <div class="sec-head">
         <h2>المخازن</h2>
         <span class="muted small">${num(state.stores.length, 0)} مخزن · تحديث ${esc(fmtTime(state.lastLoad))}</span>
@@ -340,6 +357,7 @@ function movementRow(m) {
         <span>${esc(m.by_user || "—")}</span>
         <span>${esc(m.device_name || m.device_serial || "—")}</span>
         <span>${esc(fmtTime(m.received_at || m.doc_date))}</span>
+        ${m.line_total != null ? `<span>${money(Math.abs(m.line_total))}</span>` : ""}
       </div>
     </div>`;
 }
@@ -452,6 +470,303 @@ function renderStore() {
   );
 }
 
+
+/* ------------------------------ إحصائيات ------------------------------ */
+
+function arabicDate(iso) {
+  if (!iso) return "";
+  const d = new Date(iso + "T00:00:00Z");
+  if (isNaN(d)) return "";
+  return d.toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric", numberingSystem: "latn", timeZone: "UTC" });
+}
+
+function rangeText(range) {
+  if (!range) return "";
+  return range.from === range.to ? arabicDate(range.from) : "من " + arabicDate(range.from) + " إلى " + arabicDate(range.to);
+}
+
+function unitLabel(u) {
+  if (u === "KG") return "كجم";
+  if (u === "LB") return "رطل";
+  return u || "";
+}
+
+function bar(pct) {
+  return `<div class="bar"><i style="width:${Math.max(4, Math.min(100, Number(pct) || 0))}%"></i></div>`;
+}
+
+function note(err, msg) {
+  if (err) return `<div class="card empty">القراءة دي مش متاحة على السيرفر.<br><span class="tiny">${esc(err)}</span></div>`;
+  return `<div class="card empty">${esc(msg)}</div>`;
+}
+
+async function openStats() {
+  state.route = "stats";
+  renderStats();
+  if (!state.stats.data) await loadStats();
+}
+
+async function loadStats() {
+  const s = state.stats;
+  try {
+    const data = await api.fetchStats(s.period, s.storeId || null, state.stores.map((x) => x.store_id));
+    state.stats.data = data;
+    state.stats.errors = data.errors || {};
+  } catch (e) {
+    state.stats.errors = { all: e.message || "فشل التحميل" };
+  }
+  if (state.route === "stats") renderStats();
+}
+
+async function toggleAlerts(storeId) {
+  state.stats.openAlerts = state.stats.openAlerts === storeId ? null : storeId;
+  renderStats();
+  if (state.stats.openAlerts && !state.stats.alertItems[storeId]) {
+    try {
+      state.stats.alertItems[storeId] = await api.fetchStock(storeId);
+    } catch (e) {
+      state.stats.alertItems[storeId] = [];
+    }
+    if (state.route === "stats") renderStats();
+  }
+}
+
+function invoiceTotals(d) {
+  const rows = (d.invoices || []).filter((r) => r.kind === "delivery");
+  const count = rows.length;
+  const sales = rows.reduce((a, r) => a + (Number(r.total) || 0), 0);
+  return { count, sales, avg: count ? sales / count : 0 };
+}
+
+function storeRows(d) {
+  const byStore = new Map();
+  (state.stores || []).forEach((s) => {
+    if (state.stats.storeId && s.store_id !== state.stats.storeId) return;
+    byStore.set(s.store_id, {
+      store_id: s.store_id,
+      store_code: s.store_code,
+      store_name: s.store_name,
+      movements: d.movementCounts && d.movementCounts[s.store_id] != null ? d.movementCounts[s.store_id] : null,
+      sales: 0,
+      invoices: 0
+    });
+  });
+  (d.invoices || [])
+    .filter((r) => r.kind === "delivery")
+    .forEach((r) => {
+      const row = byStore.get(r.store_id);
+      if (!row) return;
+      row.sales += Number(r.total) || 0;
+      row.invoices += 1;
+    });
+  return Array.from(byStore.values());
+}
+
+function staleDevices() {
+  const store = state.stats.storeId ? state.stores.find((s) => s.store_id === state.stats.storeId) : null;
+  const code = store ? store.store_code : null;
+  const nowMs = Date.now();
+  return (state.devices || [])
+    .filter((d) => !code || d.store_code === code)
+    .filter((d) => !d.last_seen_at || nowMs - new Date(d.last_seen_at).getTime() > 6 * 3600000)
+    .sort((a, b) => ((a.last_seen_at || "") < (b.last_seen_at || "") ? -1 : 1));
+}
+
+function rankRow(o) {
+  const tag = o.storeId ? "button" : "div";
+  const attrs = o.storeId ? ` data-act="open-store" data-id="${esc(o.storeId)}"` : "";
+  return `<${tag} class="rank-row"${attrs}>
+      <span class="rank">${o.i + 1}</span>
+      <div class="rank-main">
+        <div class="rank-name">${esc(o.name)}</div>
+        <div class="rank-sub">${esc(o.sub || "")}</div>
+        ${bar(o.pct)}
+      </div>
+      <div class="rank-val"><b>${o.main}</b><small>${o.alt}</small></div>
+    </${tag}>`;
+}
+
+function itemsBlock(d, errs) {
+  const items = d.items || [];
+  const sold = items.length ? items[0].qty_sold != null : true;
+  const metric = state.stats.itemMetric;
+  const key = sold ? (metric === "value" ? "value_sold" : "qty_sold") : metric === "value" ? "value" : "qty";
+  const altKey = sold ? (metric === "value" ? "qty_sold" : "value_sold") : metric === "value" ? "qty" : "value";
+  const rows = items
+    .slice()
+    .sort((a, b) => (Number(b[key]) || 0) - (Number(a[key]) || 0))
+    .slice(0, 8);
+  const max = Math.max(...rows.map((r) => Number(r[key]) || 0), 1);
+  const head = `<div class="block-head">
+      <h2>${sold ? "الأكثر بيعًا" : "الأكثر حركة"}</h2>
+      <div class="mini-seg">
+        <button data-act="item-metric" data-metric="qty" class="${metric === "qty" ? "active" : ""}">بالكمية</button>
+        <button data-act="item-metric" data-metric="value" class="${metric === "value" ? "active" : ""}">بالقيمة</button>
+      </div>
+    </div>`;
+  if (!rows.length) return `<section class="block">${head}${note(errs.items, "مفيش حركة على الأصناف في الفترة دي.")}</section>`;
+  const body = rows
+    .map((it, i) =>
+      rankRow({
+        i,
+        name: it.product_name || it.product_code,
+        sub: it.product_code,
+        main: metric === "value" ? money(it[key]) : num(it[key], 2) + " " + unitLabel(it.unit),
+        alt: metric === "value" ? num(it[altKey], 2) + " " + unitLabel(it.unit) : money(it[altKey]),
+        pct: ((Number(it[key]) || 0) / max) * 100
+      })
+    )
+    .join("");
+  return `<section class="block">${head}${body}</section>`;
+}
+
+function storesBlock(d, errs) {
+  const metric = state.stats.storeMetric;
+  const key = metric === "sales" ? "sales" : "movements";
+  const rows = storeRows(d)
+    .slice()
+    .sort((a, b) => (Number(b[key]) || 0) - (Number(a[key]) || 0));
+  const max = Math.max(...rows.map((r) => Number(r[key]) || 0), 1);
+  const head = `<div class="block-head">
+      <h2>أكثر المخازن حركة</h2>
+      <div class="mini-seg">
+        <button data-act="store-metric" data-metric="movements" class="${metric === "movements" ? "active" : ""}">حركات</button>
+        <button data-act="store-metric" data-metric="sales" class="${metric === "sales" ? "active" : ""}">مبيعات</button>
+      </div>
+    </div>`;
+  if (!rows.length) return `<section class="block">${head}${note(errs.stores || errs.movements, "مفيش بيانات مخازن.")}</section>`;
+  const body = rows
+    .map((r, i) =>
+      rankRow({
+        i,
+        name: r.store_name || r.store_code,
+        sub: r.store_code,
+        main: metric === "sales" ? money(r.sales) : r.movements == null ? "—" : num(r.movements, 0) + " حركة",
+        alt:
+          metric === "sales"
+            ? (r.movements == null ? "—" : num(r.movements, 0) + " حركة") + " · " + num(r.invoices, 0) + " فاتورة"
+            : money(r.sales),
+        pct: ((Number(r[key]) || 0) / max) * 100,
+        storeId: r.store_id
+      })
+    )
+    .join("");
+  return `<section class="block">${head}${body}</section>`;
+}
+
+function alertDetail(a, rows) {
+  const codes = [].concat(a.negative_products || [], a.out_products || []);
+  const total = Number(a.items_out) + Number(a.items_negative);
+  if (!rows) return `<div class="alert-items"><div class="ai-row"><span class="muted tiny">جاري تحميل الأصناف…</span></div></div>`;
+  if (!codes.length) return `<div class="alert-items"><div class="ai-row"><span class="muted tiny">مفيش تفاصيل</span></div></div>`;
+  const list = codes.map((code) => {
+    const row = (rows || []).find((r) => r.product_code === code);
+    const q = row ? Number(row.qty) : null;
+    return `<div class="ai-row"><span>${esc(row ? row.product_name || row.product_code : code)}</span><b class="${q != null && q < 0 ? "bad" : ""}"><span class="num">${q == null ? "—" : num(q, 2)}</span></b></div>`;
+  });
+  const more = total > codes.length ? `<div class="ai-row"><span class="muted tiny">و${num(total - codes.length, 0)} صنف كمان</span></div>` : "";
+  return `<div class="alert-items">${list.join("")}${more}</div>`;
+}
+
+function alertsBlock(d, errs) {
+  const rows = (d.alerts || []).filter((a) => Number(a.items_out) + Number(a.items_negative) > 0);
+  const head = `<h2>أصناف خلص رصيدها</h2>`;
+  if (!rows.length) return `<section class="block">${head}${note(errs.alerts, "مفيش أصناف بالسالب أو بصفر.")}</section>`;
+  const body = rows
+    .map((a) => {
+      const total = Number(a.items_out) + Number(a.items_negative);
+      const open = state.stats.openAlerts === a.store_id;
+      return `<button class="alert-row" data-act="alerts-toggle" data-id="${esc(a.store_id)}">
+          <div class="ar-main">
+            <b>${esc(a.store_name || a.store_code)}</b>
+            <small>${num(a.items_negative, 0)} بالسالب · ${num(a.items_out, 0)} صفر</small>
+          </div>
+          <span class="pill bad">${num(total, 0)} صنف</span>
+        </button>${open ? alertDetail(a, state.stats.alertItems[a.store_id]) : ""}`;
+    })
+    .join("");
+  return `<section class="block">${head}${body}</section>`;
+}
+
+function devicesBlock() {
+  const rows = staleDevices();
+  const head = `<h2>أجهزة ما زامنتش من أكتر من ٦ ساعات</h2>`;
+  if (!rows.length) return `<section class="block">${head}<div class="card empty">كل الأجهزة زامنت خلال آخر ٦ ساعات.</div></section>`;
+  const body = rows
+    .map(
+      (dv) => `<div class="dev-stale">
+        <i class="dot dead"></i>
+        <div><b>${esc(dv.name || dv.serial)}</b><small>${esc(dv.store_name || dv.store_code)} · ${esc(dv.serial || "")}</small></div>
+        <span class="since">${esc(fmtRel(dv.last_seen_at))}</span>
+      </div>`
+    )
+    .join("");
+  return `<section class="block">${head}${body}</section>`;
+}
+
+function renderStats() {
+  state.route = "stats";
+  const st = state.stats;
+  const d = st.data;
+  const errs = st.errors || {};
+  const scopeStore = st.storeId ? state.stores.find((s) => s.store_id === st.storeId) : null;
+
+  const filters = `<div class="filters">
+      <div class="seg">
+        ${[
+          ["day", "اليوم"],
+          ["week", "الأسبوع"],
+          ["month", "الشهر"]
+        ]
+          .map(
+            ([p, label]) =>
+              `<button class="seg-btn ${st.period === p ? "active" : ""}" data-act="period" data-period="${p}">${label}</button>`
+          )
+          .join("")}
+      </div>
+      <div class="filter-row">
+        <select class="store-select" data-role="store-filter" aria-label="المخزن">
+          <option value="">كل المخازن</option>
+          ${state.stores
+            .map(
+              (s) =>
+                `<option value="${esc(s.store_id)}" ${st.storeId === s.store_id ? "selected" : ""}>${esc(
+                  s.store_name || s.store_code
+                )}</option>`
+            )
+            .join("")}
+        </select>
+        <span class="range">${esc(rangeText(d && d.range))}</span>
+      </div>
+    </div>`;
+
+  let body;
+  if (!d) {
+    body = errs.all
+      ? `<div class="card empty">تعذر تحميل الإحصائيات.<br><span class="tiny">${esc(errs.all)}</span></div>`
+      : skeleton(4);
+  } else {
+    const inv = invoiceTotals(d);
+    body = `
+      <section class="kpis">
+        <div class="kpi"><span>فواتير البيع</span><b>${num(inv.count, 0)}</b></div>
+        <div class="kpi"><span>متوسط الفاتورة</span><b>${money(inv.avg)}</b></div>
+        <div class="kpi"><span>إجمالي المبيعات</span><b class="good">${money(inv.sales)}</b></div>
+      </section>
+      ${itemsBlock(d, errs)}
+      ${storesBlock(d, errs)}
+      ${alertsBlock(d, errs)}
+      ${devicesBlock()}`;
+  }
+
+  root.innerHTML = shell(`<main class="content">${filters}${body}</main>`, {
+    title: "إحصائيات",
+    subtitle: scopeStore ? scopeStore.store_name : "كل المخازن",
+    back: true,
+    refresh: true
+  });
+}
+
 /* ------------------------------ الأحداث ------------------------------ */
 
 function setBusy(on) {
@@ -484,6 +799,31 @@ document.addEventListener("click", async (e) => {
     return openStore(el.getAttribute("data-id"));
   }
 
+  if (act === "stats") {
+    return openStats();
+  }
+
+  if (act === "period") {
+    state.stats.period = el.getAttribute("data-period");
+    state.stats.data = null;
+    renderStats();
+    return loadStats();
+  }
+
+  if (act === "item-metric") {
+    state.stats.itemMetric = el.getAttribute("data-metric");
+    return renderStats();
+  }
+
+  if (act === "store-metric") {
+    state.stats.storeMetric = el.getAttribute("data-metric");
+    return renderStats();
+  }
+
+  if (act === "alerts-toggle") {
+    return toggleAlerts(el.getAttribute("data-id"));
+  }
+
   if (act === "back") {
     state.store = null;
     state.movements = null;
@@ -497,6 +837,11 @@ document.addEventListener("click", async (e) => {
   }
 
   if (act === "refresh") {
+    if (state.route === "stats") {
+      state.stats.data = null;
+      renderStats();
+      return loadStats();
+    }
     if (state.route === "store" && state.store) return openStore(state.store.store_id);
     try {
       await loadFleet();
@@ -509,6 +854,16 @@ document.addEventListener("click", async (e) => {
       });
     }
   }
+});
+
+document.addEventListener("change", (e) => {
+  const sel = e.target.closest("[data-role='store-filter']");
+  if (!sel) return;
+  state.stats.storeId = sel.value;
+  state.stats.data = null;
+  state.stats.openAlerts = null;
+  renderStats();
+  loadStats();
 });
 
 /* ------------------------------ التشغيل ------------------------------ */

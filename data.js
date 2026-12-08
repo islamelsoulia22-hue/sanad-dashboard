@@ -1,12 +1,13 @@
 /* طبقة البيانات: كل الاستعلامات على Supabase هنا، ومفيش أي اسم جدول
  * أو عمود مكتوب بره الملف ده. المصدر: server/schema/sanad_server.sql
- * (branch feature/multi-store) — الداشبورد يقرأ من الـ views بس.
+ * (branch feature/multi-store) — الداشبورد يقرأ من الـ views والدوال بس.
  */
 
 import * as demo from "./demo.js";
 
 const CFG = window.SANAD_CONFIG || {};
 const SCHEMA = CFG.schema || "sanad";
+const CAIRO_OFFSET = "+02:00";
 
 export const demoMode = !CFG.supabaseUrl || !CFG.anonKey;
 
@@ -110,9 +111,130 @@ export async function fetchStock(storeId) {
   try {
     return await view("v_stock_detail", (q) => q.eq("store_id", storeId).order("product_code", { ascending: true }));
   } catch (e) {
-    /* لو v_stock_detail لسه ما اتعملش، نرجع للـ view الأساسي في العقد */
+    /* لو v_stock_detail مش موجود، نرجع للـ view الأساسي في العقد */
     return view("v_stock", (q) => q.eq("store_id", storeId).order("product_code", { ascending: true }));
   }
+}
+
+/* ---------------- إحصائيات الفترة ---------------- */
+
+/* الفترة بالتواريخ (يوم/أسبوع/شهر) بتوقيت القاهرة. toExclusive = أول يوم بعد الفترة. */
+export function periodRange(period) {
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Cairo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(new Date());
+  const days = period === "week" ? 7 : period === "month" ? 30 : 1;
+  const start = new Date(today + "T00:00:00Z");
+  start.setUTCDate(start.getUTCDate() - (days - 1));
+  const next = new Date(today + "T00:00:00Z");
+  next.setUTCDate(next.getUTCDate() + 1);
+  return {
+    from: start.toISOString().slice(0, 10),
+    to: today,
+    toExclusive: next.toISOString().slice(0, 10),
+    days,
+    period
+  };
+}
+
+export async function fetchStats(period, storeId, storeIds) {
+  const range = periodRange(period);
+  if (demoMode) {
+    return { ...demo.stats(period, storeId, range), range, errors: {} };
+  }
+  const sb = await getClient();
+  const errors = {};
+  const fromIso = range.from + "T00:00:00" + CAIRO_OFFSET;
+  const toIso = range.toExclusive + "T00:00:00" + CAIRO_OFFSET;
+
+  const guard = async (key, run, fallback) => {
+    try {
+      return await run();
+    } catch (e) {
+      errors[key] = e.message;
+      return fallback;
+    }
+  };
+
+  const items = await guard(
+    "items",
+    async () => {
+      const { data, error } = await sb.schema(SCHEMA).rpc("sanad_top_items", {
+        p_store: storeId || null,
+        p_from: fromIso,
+        p_to: toIso,
+        p_limit: 25
+      });
+      if (error) throw new Error(error.message);
+      return data || [];
+    },
+    []
+  );
+
+  const alerts = await guard(
+    "alerts",
+    async () => {
+      const { data, error } = await sb.schema(SCHEMA).from("v_store_alerts").select("*");
+      if (error) throw new Error(error.message);
+      return (data || []).filter((r) => !storeId || r.store_id === storeId);
+    },
+    []
+  );
+
+  const invoices = await guard("invoices", () => fetchInvoices(sb, range, storeId), []);
+
+  const ids = storeId ? [storeId] : storeIds || [];
+  const movementCounts = await guard("movements", () => fetchMovementCounts(sb, ids, range), {});
+
+  return { range, items, alerts, invoices, movementCounts, errors };
+}
+
+async function fetchInvoices(sb, range, storeId) {
+  const out = [];
+  const page = 1000;
+  const fromIso = range.from + "T00:00:00" + CAIRO_OFFSET;
+  const toIso = range.toExclusive + "T00:00:00" + CAIRO_OFFSET;
+  for (let p = 0; p < 8; p++) {
+    let q = sb
+      .schema(SCHEMA)
+      .from("v_invoices")
+      .select("store_id,store_code,voucher_id,kind,doc_date,total,created_at,by_user")
+      .gte("created_at", fromIso)
+      .lt("created_at", toIso)
+      .order("created_at", { ascending: true })
+      .range(p * page, p * page + page - 1);
+    if (storeId) q = q.eq("store_id", storeId);
+    const { data, error } = await q;
+    if (error) throw new Error(error.message);
+    out.push(...(data || []));
+    if (!data || data.length < page) break;
+  }
+  return out;
+}
+
+async function fetchMovementCounts(sb, ids, range) {
+  const fromIso = range.from + "T00:00:00" + CAIRO_OFFSET;
+  const toIso = range.toExclusive + "T00:00:00" + CAIRO_OFFSET;
+  const pairs = await Promise.all(
+    ids.map(async (id) => {
+      const { count, error } = await sb
+        .schema(SCHEMA)
+        .from("v_movements")
+        .select("movement_id", { count: "exact", head: true })
+        .eq("store_id", id)
+        .gte("received_at", fromIso)
+        .lt("received_at", toIso);
+      return [id, error ? null : count];
+    })
+  );
+  const out = {};
+  pairs.forEach(([id, c]) => {
+    if (c != null) out[id] = c;
+  });
+  return out;
 }
 
 /* ---------------- أدوات ---------------- */

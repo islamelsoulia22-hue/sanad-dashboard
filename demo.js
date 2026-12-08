@@ -127,7 +127,8 @@ export function stock(storeId) {
     { product_code: "P-5200", product_name: "دقيق فاخر", unit: "KG", section_code: "BAK", qty: 210.5, price: 28, cost: 22 },
     { product_code: "P-6100", product_name: "شاي ناعم", unit: "KG", section_code: "DRY", qty: 15, price: 240, cost: 198 },
     { product_code: "P-7200", product_name: "مكرونة إسباجتي", unit: "KG", section_code: "DRY", qty: -12.75, price: 34, cost: 27 },
-    { product_code: "P-8100", product_name: "عصير مانجو", unit: "LB", section_code: "DRINKS", qty: 72, price: 25, cost: 19 }
+    { product_code: "P-8100", product_name: "عصير مانجو", unit: "LB", section_code: "DRINKS", qty: 72, price: 25, cost: 19 },
+    { product_code: "P-9100", product_name: "زبدة طبيعي", unit: "KG", section_code: "DRY", qty: 0, price: 210, cost: 175 }
   ];
   if (store.store_code === "WH-MAIN") return base.map((p) => ({ ...p, store_id: store.store_id, store_code: store.store_code }));
   return base.slice(0, 4).map((p) => ({ ...p, qty: Math.max(0, p.qty / 3), store_id: store.store_id, store_code: store.store_code }));
@@ -135,4 +136,84 @@ export function stock(storeId) {
 
 export function devicesFor(storeCode) {
   return devices.filter((d) => d.store_code === storeCode);
+}
+
+/* ---------------- إحصائيات الفترة (بيانات تجريبية) ---------------- */
+
+const ITEM_BASE = [
+  ["P-1024", "جبنة رومي", "KG", 38.5, 320, 0.62],
+  ["P-2001", "لبن بودرة", "KG", 96, 95, 0.45],
+  ["P-3300", "زيت ذرة ١ لتر", "LB", 210, 88, 0.71],
+  ["P-4100", "سكر معبأ ١ كجم", "KG", 180, 42, 0.58],
+  ["P-5200", "دقيق فاخر", "KG", 145, 28, 0.66],
+  ["P-6100", "شاي ناعم", "KG", 22, 240, 0.5],
+  ["P-7200", "مكرونة إسباجتي", "KG", 96, 34, 0.55],
+  ["P-8100", "عصير مانجو", "LB", 60, 25, 0.6]
+];
+
+export function stats(period, storeId, range) {
+  const mult = period === "week" ? 6.2 : period === "month" ? 25.5 : 1;
+  const scoped = storeId ? stores.filter((s) => s.store_id === storeId) : stores;
+  const share = storeId ? 0.27 : 1;
+
+  // نفس شكل sanad_top_items: qty / value للحركة الكلية، و qty_sold / value_sold للبيع
+  const items = ITEM_BASE.map(([code, name, unit, qty, price, soldShare], i) => {
+    const q = +(qty * mult * share * (0.92 + (i % 3) * 0.06)).toFixed(2);
+    const sold = +(q * soldShare).toFixed(2);
+    return {
+      product_code: code,
+      product_name: name,
+      unit,
+      qty: q,
+      value: Math.round(q * price),
+      qty_sold: sold,
+      value_sold: Math.round(sold * price),
+      qty_in: +(q - sold).toFixed(2)
+    };
+  });
+
+  // v_invoices: صف لكل سند
+  const invoices = [];
+  scoped.forEach((s, si) => {
+    const n = Math.min(60, Math.round((s.vouchers_today || 0) * mult));
+    const total = Math.round((s.sales_today || 0) * mult);
+    if (!n) return;
+    const base = Math.floor(total / n);
+    for (let i = 0; i < n; i++) {
+      const amount = i === 0 ? total - base * (n - 1) : base + ((i % 3) - 1) * Math.round(base * 0.12);
+      invoices.push({
+        store_id: s.store_id,
+        store_code: s.store_code,
+        voucher_id: "inv-" + s.store_code + "-" + i,
+        kind: "delivery",
+        doc_date: range ? range.to : new Date().toISOString().slice(0, 10),
+        total: Math.max(0, amount),
+        created_at: new Date(now - Math.round(((i + 1) / n) * (range ? range.days : 1) * 86400000 * 0.6)).toISOString(),
+        by_user: i % 2 ? "محمود" : "اسلام"
+      });
+    }
+  });
+
+  // v_store_alerts: عدّادات كاملة + قوايم الأكواد
+  const alerts = scoped.map((s) => {
+    const rows = stock(s.store_id);
+    const out = rows.filter((p) => Number(p.qty) === 0).map((p) => p.product_code);
+    const neg = rows.filter((p) => Number(p.qty) < 0).map((p) => p.product_code);
+    return {
+      store_id: s.store_id,
+      store_code: s.store_code,
+      store_name: s.store_name,
+      items_out: out.length,
+      items_negative: neg.length,
+      out_products: out,
+      negative_products: neg
+    };
+  });
+
+  const movementCounts = {};
+  scoped.forEach((s, i) => {
+    movementCounts[s.store_id] = Math.round((s.movements_today || 0) * mult * (1 + i * 0.04));
+  });
+
+  return { items, alerts, invoices, movementCounts };
 }
