@@ -486,3 +486,40 @@ body.busy { cursor: progress; }
 
 button.rank-row { font-family: inherit; color: var(--ink); text-align: right; width: 100%; cursor: pointer; }
 button.rank-row:active { transform: scale(0.99); }
+
+/* ---------------- الرسوم ---------------- */
+
+.chart-card {
+  background: linear-gradient(165deg, var(--card), #0d2e28);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 12px 8px;
+  margin-bottom: 14px;
+}
+.chart-card .block-head { margin: 0 2px 6px; }
+.ch { width: 100%; height: auto; display: block; }
+.ch-grid { stroke: rgba(255, 255, 255, 0.07); stroke-width: 1; stroke-dasharray: 3 4; }
+.ch-line { fill: none; stroke: var(--amber-2); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.ch-dot { fill: #0b2b25; stroke: var(--amber-2); stroke-width: 2; }
+.ch-x, .ch-max { fill: var(--ink-3); font-size: 9px; font-family: inherit; }
+.ch-max { direction: ltr; }
+.ch-x { text-anchor: middle; }
+
+.donut-wrap { display: flex; align-items: center; gap: 12px; padding: 4px 2px 6px; }
+.ch-donut { width: 118px; flex: none; }
+.ch-donut-v { fill: var(--ink); font-size: 17px; font-weight: 800; text-anchor: middle; font-family: inherit; }
+.ch-donut-v.small { font-size: 13.5px; }
+.ch-donut-l { fill: var(--ink-3); font-size: 9px; text-anchor: middle; font-family: inherit; }
+.donut-legend { flex: 1; display: grid; gap: 7px; min-width: 0; }
+.donut-row { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--ink-2); }
+.donut-row .sw { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.donut-row .dn { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.donut-row b { font-variant-numeric: tabular-nums; color: var(--ink); font-size: 12px; }
+.donut-row small { color: var(--ink-3); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+
+/* الأكثر بيعًا: الشريط هو الرسم، والصف تفصيلته */
+.rank-row { padding: 12px; }
+.rank.top { background: rgba(232, 163, 61, 0.16); color: var(--amber-2); border-radius: 8px; padding: 3px 0; font-size: 12px; }
+.rank-name { font-size: 14px; }
+.rank-val b { font-size: 14.5px; }
+.bar { height: 8px; margin-top: 2px; }

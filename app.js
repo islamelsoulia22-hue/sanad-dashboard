@@ -578,7 +578,7 @@ function rankRow(o) {
   const tag = o.storeId ? "button" : "div";
   const attrs = o.storeId ? ` data-act="open-store" data-id="${esc(o.storeId)}"` : "";
   return `<${tag} class="rank-row"${attrs}>
-      <span class="rank">${o.i + 1}</span>
+      <span class="rank ${o.i < 3 ? "top" : ""}">${o.i + 1}</span>
       <div class="rank-main">
         <div class="rank-name">${esc(o.name)}</div>
         <div class="rank-sub">${esc(o.sub || "")}</div>
@@ -706,6 +706,166 @@ function devicesBlock() {
   return `<section class="block">${head}${body}</section>`;
 }
 
+
+/* ------------------------------ الرسوم (SVG مضمّن) ------------------------------ */
+
+const SERIES_COLORS = ["#e8a33d", "#35c48a", "#6f9dff", "#c98bd6", "#f0d264", "#5ec8c8"];
+
+function hourLabel(h) {
+  if (h === 0) return "12ص";
+  if (h === 12) return "12م";
+  return h < 12 ? h + "ص" : h - 12 + "م";
+}
+
+function monthCaption(range) {
+  if (!range) return "";
+  const d = new Date(range.from + "T00:00:00Z");
+  const t = new Date(range.to + "T00:00:00Z");
+  const m1 = d.toLocaleDateString("ar-EG", { month: "long", numberingSystem: "latn", timeZone: "UTC" });
+  const m2 = t.toLocaleDateString("ar-EG", { month: "long", numberingSystem: "latn", timeZone: "UTC" });
+  const y = t.getUTCFullYear();
+  return m1 === m2 ? m1 + " " + y : m1 + " – " + m2 + " " + y;
+}
+
+/* سلسلة المبيعات: بالساعة لو الفترة يوم، وباليوم لو أسبوع أو شهر */
+function salesSeries(d, period) {
+  const rows = (d.invoices || []).filter((r) => r.kind === "delivery");
+  const range = d.range || {};
+  if (period === "day") {
+    const hours = new Array(24).fill(0);
+    const hf = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "Africa/Cairo" });
+    rows.forEach((r) => {
+      const t = new Date(r.created_at);
+      if (isNaN(t)) return;
+      const h = Number(hf.format(t));
+      if (h >= 0 && h < 24) hours[h] += Number(r.total) || 0;
+    });
+    let start = 6;
+    for (let h = 0; h < 6; h++) if (hours[h] > 0) start = h;
+    const points = [];
+    for (let h = start; h <= 23; h++) points.push({ label: hourLabel(h), value: hours[h] });
+    return { points, caption: "ساعات اليوم" };
+  }
+  const byDay = new Map();
+  rows.forEach((r) => {
+    const key = r.doc_date || (r.created_at ? String(r.created_at).slice(0, 10) : null);
+    if (!key) return;
+    byDay.set(key, (byDay.get(key) || 0) + (Number(r.total) || 0));
+  });
+  const points = [];
+  const from = new Date((range.from || "") + "T00:00:00Z");
+  const to = new Date((range.to || "") + "T00:00:00Z");
+  if (isNaN(from) || isNaN(to)) return { points, caption: "" };
+  for (const d0 = new Date(from); d0 <= to; d0.setUTCDate(d0.getUTCDate() + 1)) {
+    const key = d0.toISOString().slice(0, 10);
+    points.push({ label: String(d0.getUTCDate()), value: byDay.get(key) || 0 });
+  }
+  return { points, caption: monthCaption(range) };
+}
+
+function lineChartSvg(series) {
+  const pts = series.points || [];
+  const n = pts.length;
+  if (!n) return "";
+  const W = 320, H = 128, L = 16, R = 16, T = 16, B = 22;
+  const max = Math.max(...pts.map((p) => Number(p.value) || 0), 1);
+  const x = (i) => L + ((n - 1 - i) * (W - L - R)) / Math.max(1, n - 1);
+  const y = (v) => T + (1 - (Number(v) || 0) / max) * (H - T - B);
+  const line = pts.map((p, i) => (i ? "L" : "M") + x(i).toFixed(1) + "," + y(p.value).toFixed(1)).join(" ");
+  const area = line + " L" + x(n - 1).toFixed(1) + "," + (H - B) + " L" + x(0).toFixed(1) + "," + (H - B) + " Z";
+  const grid = [0.33, 0.66]
+    .map((f) => {
+      const yy = (T + f * (H - T - B)).toFixed(1);
+      return `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" class="ch-grid"/>`;
+    })
+    .join("");
+  const idx = [];
+  const step = Math.max(1, Math.ceil(n / 4));
+  for (let i = 0; i < n; i += step) idx.push(i);
+  if (idx[idx.length - 1] !== n - 1) idx.push(n - 1);
+  const labels = idx
+    .map((i) => `<text x="${x(i).toFixed(1)}" y="${H - 6}" class="ch-x">${esc(pts[i].label)}</text>`)
+    .join("");
+  const dots =
+    n <= 12
+      ? pts.map((p, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(p.value).toFixed(1)}" r="2.4" class="ch-dot"/>`).join("")
+      : "";
+  return `<svg viewBox="0 0 ${W} ${H}" class="ch" role="img" aria-label="مبيعات الفترة">
+      <defs>
+        <linearGradient id="chfill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#e8a33d" stop-opacity="0.45"/>
+          <stop offset="100%" stop-color="#e8a33d" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      ${grid}
+      <path d="${area}" fill="url(#chfill)"/>
+      <path d="${line}" class="ch-line"/>
+      ${dots}
+      <text x="${L}" y="${T - 4}" class="ch-max">${num(max, 0)}</text>
+      ${labels}
+    </svg>`;
+}
+
+function donutSvg(rows) {
+  const total = rows.reduce((a, r) => a + (Number(r.sales) || 0), 0);
+  if (!total) return "";
+  const R = 42, C = 2 * Math.PI * R, cx = 60, cy = 60;
+  let acc = 0;
+  const segs = rows
+    .map((r, i) => {
+      const frac = (Number(r.sales) || 0) / total;
+      const len = frac * C;
+      const seg = `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="${SERIES_COLORS[i % SERIES_COLORS.length]}"
+        stroke-width="15" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}"
+        stroke-dashoffset="${(-acc).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"/>`;
+      acc += len;
+      return seg;
+    })
+    .join("");
+  return `<svg viewBox="0 0 120 120" class="ch ch-donut" role="img" aria-label="توزيع المبيعات على المخازن">
+      <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="rgba(255,255,255,0.07)" stroke-width="15"/>
+      ${segs}
+      <text x="${cx}" y="${cy - 1}" class="ch-donut-v${String(Math.round(total)).length > 6 ? " small" : ""}">${num(total, 0)}</text>
+      <text x="${cx}" y="${cy + 13}" class="ch-donut-l">ج.م</text>
+    </svg>`;
+}
+
+function trendBlock(d) {
+  const series = salesSeries(d, state.stats.period);
+  const total = series.points.reduce((a, p) => a + (Number(p.value) || 0), 0);
+  const title = state.stats.period === "day" ? "المبيعات بالساعة" : "المبيعات باليوم";
+  return `<section class="chart-card">
+      <div class="block-head">
+        <h2>${title}</h2>
+        <span class="muted small">${esc(series.caption)}</span>
+      </div>
+      ${total > 0 ? lineChartSvg(series) : `<div class="card empty">مفيش مبيعات مسجلة في الفترة دي.</div>`}
+    </section>`;
+}
+
+function shareBlock(d) {
+  const rows = storeRows(d)
+    .filter((r) => r.sales > 0)
+    .sort((a, b) => b.sales - a.sales);
+  const total = rows.reduce((a, r) => a + r.sales, 0);
+  if (!total) return "";
+  const legend = rows
+    .map((r, i) => {
+      const pct = Math.round((r.sales / total) * 100);
+      return `<div class="donut-row">
+          <i class="sw" style="background:${SERIES_COLORS[i % SERIES_COLORS.length]}"></i>
+          <span class="dn">${esc(r.store_name || r.store_code)}</span>
+          <b>${num(pct, 0)}%</b>
+          <small>${money(r.sales)}</small>
+        </div>`;
+    })
+    .join("");
+  return `<section class="chart-card">
+      <div class="block-head"><h2>نصيب كل مخزن من المبيعات</h2></div>
+      <div class="donut-wrap">${donutSvg(rows)}<div class="donut-legend">${legend}</div></div>
+    </section>`;
+}
+
 function renderStats() {
   state.route = "stats";
   const st = state.stats;
@@ -755,6 +915,8 @@ function renderStats() {
         <div class="kpi"><span>متوسط الفاتورة</span><b>${money(inv.avg)}</b></div>
         <div class="kpi"><span>إجمالي المبيعات</span><b class="good">${money(inv.sales)}</b></div>
       </section>
+      ${trendBlock(d)}
+      ${shareBlock(d)}
       ${itemsBlock(d, errs)}
       ${storesBlock(d, errs)}
       ${alertsBlock(d, errs)}

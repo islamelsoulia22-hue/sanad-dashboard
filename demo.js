@@ -171,25 +171,33 @@ export function stats(period, storeId, range) {
     };
   });
 
-  // v_invoices: صف لكل سند
+  // v_invoices: صف لكل سند، بإيقاع أسبوعي عشان خط المبيعات يبان فيه شكل
+  const WEEK = [1.18, 0.86, 1.0, 0.92, 1.22, 1.42, 0.62]; // الأحد .. السبت
   const invoices = [];
-  scoped.forEach((s, si) => {
-    const n = Math.min(60, Math.round((s.vouchers_today || 0) * mult));
-    const total = Math.round((s.sales_today || 0) * mult);
-    if (!n) return;
-    const base = Math.floor(total / n);
-    for (let i = 0; i < n; i++) {
-      const amount = i === 0 ? total - base * (n - 1) : base + ((i % 3) - 1) * Math.round(base * 0.12);
-      invoices.push({
-        store_id: s.store_id,
-        store_code: s.store_code,
-        voucher_id: "inv-" + s.store_code + "-" + i,
-        kind: "delivery",
-        doc_date: range ? range.to : new Date().toISOString().slice(0, 10),
-        total: Math.max(0, amount),
-        created_at: new Date(now - Math.round(((i + 1) / n) * (range ? range.days : 1) * 86400000 * 0.6)).toISOString(),
-        by_user: i % 2 ? "محمود" : "اسلام"
-      });
+  const dayCount = range ? range.days : 1;
+  scoped.forEach((s) => {
+    for (let i = 0; i < dayCount; i++) {
+      const day = new Date((range ? range.from : new Date().toISOString().slice(0, 10)) + "T00:00:00Z");
+      day.setUTCDate(day.getUTCDate() + i);
+      const key = day.toISOString().slice(0, 10);
+      const f = WEEK[day.getUTCDay()];
+      const daySales = Math.round((s.sales_today || 0) * f);
+      const n = Math.min(18, Math.max(0, Math.round((s.vouchers_today || 0) * f)));
+      if (!n || !daySales) continue;
+      const base = Math.floor(daySales / n);
+      for (let k = 0; k < n; k++) {
+        const amount = k === 0 ? daySales - base * (n - 1) : base + ((k % 3) - 1) * Math.round(base * 0.1);
+        invoices.push({
+          store_id: s.store_id,
+          store_code: s.store_code,
+          voucher_id: "inv-" + s.store_code + "-" + key + "-" + k,
+          kind: "delivery",
+          doc_date: key,
+          total: Math.max(0, amount),
+          created_at: new Date(day.getTime() + (8 + Math.floor((k * 11) / n)) * 3600000).toISOString(),
+          by_user: k % 2 ? "محمود" : "اسلام"
+        });
+      }
     }
   });
 
